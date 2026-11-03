@@ -6,6 +6,7 @@ export interface IClient extends Document {
     lastName: string;
     phone?: string;
     email?: string;
+    birthDate?: Date;
     medicalNotes?: string;
     isActive: boolean;
     createdAt: Date;
@@ -18,6 +19,7 @@ const ClientSchema: Schema = new Schema({
     lastName: { type: String, required: true, trim: true },
     phone: { type: String, trim: true },
     email: { type: String, trim: true, lowercase: true },
+    birthDate: { type: Date }, // UX-95: date-only (medianoche UTC), opcional
     medicalNotes: { type: String, trim: true }, // Ej: "Alérgica a la PPD"
     isActive: { type: Boolean, default: true } // Para no borrar el historial si deja de asistir
 }, {

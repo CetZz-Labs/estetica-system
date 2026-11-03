@@ -6,7 +6,7 @@ import { escapeRegex } from '../utils/regex';
 // 1. Create (POST /api/clientes)
 export const createClient = async (req: Request, res: Response) => {
     try {
-        const { firstName, lastName, phone, email, medicalNotes } = req.body;
+        const { firstName, lastName, phone, email, medicalNotes, birthDate } = req.body;
 
         const newClient = new Client({
             tenantId: req.tenantId,
@@ -17,6 +17,7 @@ export const createClient = async (req: Request, res: Response) => {
             medicalNotes,
             isActive: true
         });
+            birthDate: birthDate || undefined,
 
         const savedClient = await newClient.save();
         
@@ -104,7 +105,10 @@ export const getClientById = async (req: Request, res: Response) => {
 export const updateClient = async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
-        const { firstName, lastName, phone, email, medicalNotes } = req.body;
+        const { firstName, lastName, phone, email, medicalNotes, birthDate } = req.body;
+
+        // UX-95: '' o null borran la fecha ($unset); string válido la setea; undefined no la toca
+        const clearBirthDate = birthDate === '' || birthDate === null;
 
         // Actualizamos buscando por ID dentro del tenant y asegurándonos de que esté activo
         const updatedClient = await Client.findOneAndUpdate(
@@ -115,8 +119,10 @@ export const updateClient = async (req: Request, res: Response) => {
                     ...(lastName !== undefined && { lastName }),
                     ...(phone !== undefined && { phone }),
                     ...(email !== undefined && { email }),
-                    ...(medicalNotes !== undefined && { medicalNotes })
-                }
+                    ...(medicalNotes !== undefined && { medicalNotes }),
+                    ...(birthDate && { birthDate })
+                },
+                ...(clearBirthDate && { $unset: { birthDate: 1 } })
             },
             { new: true, runValidators: true } // new: true devuelve el doc actualizado
         );

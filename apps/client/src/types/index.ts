@@ -79,6 +79,7 @@ export interface Client {
     lastName: string;
     phone?: string;
     email?: string;
+    birthDate?: string;
     medicalNotes?: string;
     isActive: boolean;
     createdAt: string;

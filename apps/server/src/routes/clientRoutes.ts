@@ -30,6 +30,7 @@ router.post(
         body('email').optional({ checkFalsy: true }).isEmail().withMessage('Email inválido').normalizeEmail(),
         body('medicalNotes').optional().isString().trim(),
         validateRequest
+        body('birthDate').optional({ checkFalsy: true }).isISO8601().withMessage('Fecha de nacimiento inválida'),
     ],
     createClient
 );
@@ -102,6 +103,7 @@ router.put(
     ],
     updateClient
 );
+        body('birthDate').optional({ checkFalsy: true }).isISO8601().withMessage('Fecha de nacimiento inválida'),
 
 // 5. Delete (DELETE /api/clientes/:id) - Soft Delete — solo ADMIN (SRS §6.2)
 router.delete(

@@ -6,6 +6,7 @@ export interface ClientFormData {
     lastName: string;
     phone?: string;
     email?: string;
+    birthDate?: string;
     medicalNotes?: string;
 }
 
