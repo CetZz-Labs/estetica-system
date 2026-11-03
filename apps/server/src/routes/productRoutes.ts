@@ -46,7 +46,7 @@ router.get('/stats', requireRole('ADMIN', 'PROFESSIONAL'), getProductStats);
 
 router.get('/opciones', [
     requireRole('ADMIN', 'PROFESSIONAL'),
-    query('limit').optional().isInt({ min: 1, max: 20 }).withMessage('limit debe estar entre 1 y 20'),
+    query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('limit debe estar entre 1 y 50'),
     query('search').optional().isString().trim().isLength({ max: 100 }).withMessage('search demasiado largo'),
     query('ids').optional().isString().custom((value: string) => {
         const ids = value.split(',').map(id => id.trim()).filter(Boolean);

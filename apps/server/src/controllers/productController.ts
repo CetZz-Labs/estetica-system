@@ -92,7 +92,7 @@ export const getProductStats = async (req: Request, res: Response) => {
 // (sin filtrar isActive, para no perder insumos dados de baja posteriormente).
 export const getProductOptions = async (req: Request, res: Response) => {
     try {
-        const { limit } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 20 });
+        const { limit } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 50 });
         const idsParam = typeof req.query.ids === 'string' ? req.query.ids : '';
         const ids = idsParam.split(',').map(id => id.trim()).filter(Boolean);
         const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
@@ -108,7 +108,12 @@ export const getProductOptions = async (req: Request, res: Response) => {
             const regex = new RegExp(escapeRegex(search), 'i');
             filter.$or = [{ name: regex }, { brand: regex }];
         }
-        const products = await Product.find(filter).select(projection).sort({ brand: 1, name: 1 }).limit(limit);
+        // UX-96: el total del dataset filtrado viaja en header para no romper el shape (array plano)
+        const [products, total] = await Promise.all([
+            Product.find(filter).select(projection).sort({ brand: 1, name: 1 }).limit(limit),
+            Product.countDocuments(filter)
+        ]);
+        res.set('X-Total-Count', String(total));
         return res.status(200).json(products);
     } catch (error) {
         console.error('Error al obtener opciones de productos:', error);
