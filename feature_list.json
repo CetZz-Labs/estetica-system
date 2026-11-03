@@ -1765,6 +1765,61 @@
         "Lista de clientes inactivos (+90 días sin visita), independiente del período, con total real",
         "Sección Clientes con gráfico, tabla alternativa y exportación de inactivos; builds/lint exit 0; tests IDOR/RBAC/UTC"
       ]
+    },
+    {
+      "id": "UX-95",
+      "name": "Clientes: fecha de nacimiento opcional",
+      "module": "Clients",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Campo opcional birthDate (date-only, UTC) en Client: modelo, validación create/update (vaciar el campo lo borra), formulario crear/editar y perfil del cliente. Base para el saludo de cumpleaños (feature aparte). Carga masiva Excel fuera de alcance.",
+      "acceptance_criteria": [
+        "Client.birthDate opcional; POST/PUT /clientes lo aceptan (ISO date) y '' o null lo borra en update",
+        "ClienteModal permite cargar/editar/limpiar la fecha; en edición se precarga con slice(0,10)",
+        "ProfileClient muestra la fecha con formatCalendarDate solo si existe",
+        "docs/db-schema.md y CHANGELOG actualizados; builds/lint exit 0; tests"
+      ]
+    },
+    {
+      "id": "UX-96",
+      "name": "Visita: producto recién creado no aparece en el selector",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "El selector de productos de la visita (GET /productos/opciones, tope 20) deja fuera productos al superar 20 activos y muestra deshabilitados sin explicación los de stock 0 sin envase abierto. Se amplía/avisa el tope y se explica el estado en texto.",
+      "acceptance_criteria": [
+        "Un producto activo recién creado es alcanzable desde el selector (más de 20 productos activos)",
+        "Si hay más resultados que los mostrados, el selector lo avisa (refiná la búsqueda)",
+        "Producto con stock 0 y sin envase abierto muestra texto explícito de por qué está deshabilitado",
+        "Builds/lint exit 0; tests"
+      ]
+    },
+    {
+      "id": "UX-97",
+      "name": "Push de recordatorio diario abre /recordatorios",
+      "module": "Reminders",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "El payload push incluye data.url='/recordatorios' y el service worker maneja notificationclick (focus/navigate de ventana existente u openWindow).",
+      "acceptance_criteria": [
+        "Payload de pushReminderScheduler incluye data.url='/recordatorios'",
+        "sw.js: notificationclick cierra la notificación y navega/abre /recordatorios",
+        "Builds/lint exit 0; test del payload"
+      ]
+    },
+    {
+      "id": "UX-98",
+      "name": "Saludo de cumpleaños manual por WhatsApp",
+      "module": "Reminders",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Endpoint GET /clientes/cumpleanos-hoy (tenant-scoped, fecha de hoy en la tz del tenant, 29-feb se saluda el 28-feb en años no bisiestos). Sección 'Cumpleaños de hoy' en /recordatorios con botón de WhatsApp y marca local de enviado. La push diaria suma la sección 'Cumpleaños hoy:'.",
+      "acceptance_criteria": [
+        "GET /clientes/cumpleanos-hoy: clientes activos del tenant cuyo mes/día de birthDate (UTC) coincide con hoy en la tz del tenant; 29-feb incluido el 28-feb en años no bisiestos; máx 50, orden por nombre; otro tenant nunca aparece",
+        "Sección 'Cumpleaños de hoy' en /recordatorios con 4 estados, visible aunque no haya turnos, botón WhatsApp con mensaje fijo y marca local de enviado por cliente y día",
+        "buildPushBody suma 'Cumpleaños hoy:' y el scheduler envía aunque solo haya cumpleaños",
+        "Builds/lint exit 0; tests (incl. 29-feb y aislamiento por tenant)"
+      ]
     }
   ]
 }

@@ -1857,3 +1857,26 @@
 * **Verificación:** server build / client build / client lint Exit 0. Tests server: solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** (ronda 2) → `progress/reviews/review_UX-93-94.md`. UX-93 y UX-94 → **done**.
 * **Pendiente humano:** probar en navegador (a) push real con varios clientes, (b) visita nueva con producto stock 0 + envase abierto (checkbox bloqueado, tope del slider) y edición de esa visita.
 * **Nota:** el escenario "100 % de envase nuevo con stock 0" no era reproducible tal cual (el backend ya rechazaba sin checkbox); se atendió la intención: con stock 0 solo se consume el envase abierto. Riesgo colateral conocido, fuera de alcance: en edición, el reset usa el `currentUnitLevel` actual del producto.
+
+## 2026-11-03 — UX-95 / UX-96 / UX-97: fecha de nacimiento, selector de productos en visita y push → /recordatorios
+
+* **Agente:** Claude (Leader) + 3 explorer (paralelo) + implementer-backend + implementer-frontend (paralelo, más una ronda de corrección) + reviewer (2 rondas).
+* **Rama:** `feature/UX-95-97-cumpleanos-productos-visita-notif-recordatorio` (desde `development`). Sin commitear al cierre.
+* **UX-95:** `Client.birthDate` opcional (Date, date-only UTC). POST/PUT validan `isISO8601` sin `.toDate()`; en update `''`/`null` hace `$unset`. `ClienteModal` con `<input type="date">` (precarga `slice(0,10)`), chip `FiGift` en `ProfileClient` con `formatCalendarDate`. Carga masiva Excel fuera de alcance. Docs: `db-schema.md`, CHANGELOG.
+* **UX-96:** el selector de la visita (`GET /productos/opciones`) tenía tope 20 y dejaba fuera productos al pasar de 20 activos (causa por lectura de código; no reproducida con el cliente). Tope/default 50, total en header `X-Total-Count` (CORS `exposedHeaders`), array plano intacto; aviso "Mostrando N de M" y texto "Sin stock" en ítems deshabilitados. Lógica UX-94 sin cambios.
+* **UX-97:** el payload push no tenía destino y el SW no manejaba `notificationclick`. `buildPushPayload` agrega `data.url='/recordatorios'`; `sw.js` enfoca/navega la ventana existente o abre una nueva.
+* **Hallazgo del reviewer (ronda 1):** el handler navegaba a URLs externas del payload. Corregido con `safeUrl` (mismo origen o fallback). Ronda 2 VERDE.
+* **Verificación:** server build / client build / client lint Exit 0. Tests server: 102 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-95-97.md`. UX-95/96/97 → **done**.
+* **Pendiente humano:** probar en navegador (a) alta/edición de cliente con y sin fecha, (b) selector de visita con >20 productos y un producto nuevo, (c) tocar la push real (actualizar el service worker antes).
+* **Notas:** no hay test del handler del SW. Siguiente: UX-98 (saludo de cumpleaños manual en `/recordatorios` + mención en la push).
+
+## 2026-11-03 — UX-98: saludo de cumpleaños manual por WhatsApp
+
+* **Agente:** Claude (Leader) + explorer + implementer-backend + implementer-frontend (paralelo) + reviewer (1 ronda).
+* **Rama:** `feature/UX-95-97-cumpleanos-productos-visita-notif-recordatorio` (apilada sobre UX-95..97, todo sin commitear).
+* **Decisiones del usuario:** la push diaria menciona cumpleaños; marca de "enviado" local en el navegador; 29-feb se saluda el 28-feb en años no bisiestos; mensaje fijo (sin plantilla editable).
+* **Backend:** `GET /api/clientes/cumpleanos-hoy` (activos del tenant, máx 50, orden por nombre, `{_id, firstName, lastName, phone}`). Lógica en `services/birthdayService.ts` compartida con el scheduler: `$month`/`$dayOfMonth` en UTC sobre la fecha date-only; "hoy" en la tz del tenant. `buildPushBody` suma "Cumpleaños hoy:" (truncado a 6) y la push se envía aunque solo haya cumpleaños. Tests en `ux98Birthdays.test.ts` y `pushBody.test.ts`.
+* **Frontend:** sección "Cumpleaños de hoy" en `/recordatorios` (4 estados, visible sin turnos), botón WhatsApp con `toWhatsAppPhone`, deshabilitado sin teléfono, badge "Saludo enviado" desde `localStorage` (`birthday-sent:{clientId}:{fecha}`, en try/catch).
+* **Verificación:** server build / client build / client lint Exit 0. Tests server: 115 pass, solo los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-98.md`. UX-98 → **done**.
+* **Pendiente humano:** probar en navegador con un cliente que cumpla años hoy (envío por WhatsApp, marca de enviado) y la push de las 08:00.
+* **Notas del reviewer (no bloqueantes):** el error de cumpleaños dispara toast + bloque inline, lo que roza `frontend.md` §5 (contradice §3; mismo patrón que los turnos): conviene aclarar la regla. `today` se calcula una vez al montar con la fecha del navegador: si la vista queda abierta pasada la medianoche la query y la marca pueden quedar vencidas.
