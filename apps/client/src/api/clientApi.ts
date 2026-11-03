@@ -51,6 +51,14 @@ export const getClientOptions = async (
     return response.data;
 };
 
+export type BirthdayClient = ClientOption;
+
+/** GET /api/clientes/cumpleanos-hoy — Clientes activos que cumplen años hoy (máx 50, array plano) */
+export const getBirthdaysToday = async (): Promise<BirthdayClient[]> => {
+    const response = await api.get<BirthdayClient[]>('/clientes/cumpleanos-hoy');
+    return response.data;
+};
+
 /** GET /api/clientes/:id — Obtiene un cliente por ID */
 export const getClientById = async (id: string): Promise<Client> => {
     const response = await api.get(`/clientes/${id}`);

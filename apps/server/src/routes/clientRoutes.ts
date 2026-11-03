@@ -5,6 +5,7 @@ import {
     createClient,
     getClients,
     getClientOptions,
+    getBirthdaysToday,
     getClientById,
     updateClient,
     deleteClient,
@@ -29,8 +30,8 @@ router.post(
         body('phone').optional().isString().trim(),
         body('email').optional({ checkFalsy: true }).isEmail().withMessage('Email inválido').normalizeEmail(),
         body('medicalNotes').optional().isString().trim(),
-        validateRequest
         body('birthDate').optional({ checkFalsy: true }).isISO8601().withMessage('Fecha de nacimiento inválida'),
+        validateRequest
     ],
     createClient
 );
@@ -79,6 +80,9 @@ router.get(
     getClientOptions
 );
 
+// Ruta fija (UX-98): declarada ANTES de /:id
+router.get('/cumpleanos-hoy', getBirthdaysToday);
+
 // 3. Read One (GET /api/clientes/:id)
 router.get(
     '/:id',
@@ -99,11 +103,11 @@ router.put(
         body('phone').optional().isString().trim(),
         body('email').optional({ checkFalsy: true }).isEmail().withMessage('Email inválido').normalizeEmail(),
         body('medicalNotes').optional().isString().trim(),
+        body('birthDate').optional({ checkFalsy: true }).isISO8601().withMessage('Fecha de nacimiento inválida'),
         validateRequest
     ],
     updateClient
 );
-        body('birthDate').optional({ checkFalsy: true }).isISO8601().withMessage('Fecha de nacimiento inválida'),
 
 // 5. Delete (DELETE /api/clientes/:id) - Soft Delete — solo ADMIN (SRS §6.2)
 router.delete(

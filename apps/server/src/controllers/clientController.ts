@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { Client } from '../models/Client';
+import { Tenant } from '../models/Tenant';
+import { findBirthdayClients } from '../services/birthdayService';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination';
 import { escapeRegex } from '../utils/regex';
 
@@ -15,9 +17,9 @@ export const createClient = async (req: Request, res: Response) => {
             phone,
             email,
             medicalNotes,
+            birthDate: birthDate || undefined,
             isActive: true
         });
-            birthDate: birthDate || undefined,
 
         const savedClient = await newClient.save();
         
@@ -51,6 +53,20 @@ export const getClients = async (req: Request, res: Response) => {
     } catch (error) {
         console.error('Error al obtener los clientes:', error);
         return res.status(500).json({ error: 'Error interno del servidor al obtener los clientes' });
+    }
+};
+
+// GET /api/clientes/cumpleanos-hoy — UX-98. Widget con límite fijo (50), exento de paginación.
+// "Hoy" se calcula en tenant.timezone.
+export const getBirthdaysToday = async (req: Request, res: Response) => {
+    try {
+        const tenant = await Tenant.findById(req.tenantId).select('timezone');
+        const timezone = tenant?.timezone || 'America/Argentina/Buenos_Aires';
+        const clients = await findBirthdayClients(req.tenantId!, new Date(), timezone);
+        return res.status(200).json(clients);
+    } catch (error) {
+        console.error('Error al obtener cumpleaños de hoy:', error);
+        return res.status(500).json({ error: 'Error al obtener cumpleaños de hoy' });
     }
 };
 
