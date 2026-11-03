@@ -13,6 +13,16 @@ describe('buildPushBody', () => {
         expect(buildPushBody([], [])).toBe('');
     });
 
+    it('UX-98: arma la sección de cumpleaños sola o junto a las demás', () => {
+        expect(buildPushBody([], [], ['Ana Paz'])).toBe('Cumpleaños hoy:\nAna Paz');
+        expect(buildPushBody(['Luz Gil 11:00'], [], ['Ana Paz'])).toBe('Turnos hoy:\nLuz Gil 11:00\nCumpleaños hoy:\nAna Paz');
+    });
+
+    it('UX-98: trunca cumpleaños a 6 con "y N más"', () => {
+        const entries = Array.from({ length: 8 }, (_, i) => `B${i + 1}`);
+        expect(buildPushBody([], [], entries)).toBe('Cumpleaños hoy:\nB1\nB2\nB3\nB4\nB5\nB6\ny 2 más');
+    });
+
     it('trunca a 6 nombres con "y N más" en línea final', () => {
         const entries = Array.from({ length: 9 }, (_, i) => `C${i + 1}`);
         expect(buildPushBody(entries, [])).toBe('Turnos hoy:\nC1\nC2\nC3\nC4\nC5\nC6\ny 3 más');

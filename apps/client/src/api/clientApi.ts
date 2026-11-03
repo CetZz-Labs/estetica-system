@@ -6,6 +6,7 @@ export interface ClientFormData {
     lastName: string;
     phone?: string;
     email?: string;
+    birthDate?: string;
     medicalNotes?: string;
 }
 
@@ -47,6 +48,14 @@ export const getClientOptions = async (
     if (limit) params.limit = limit;
     if (ids && ids.length > 0) params.ids = ids.join(',');
     const response = await api.get<ClientOption[]>('/clientes/opciones', { params });
+    return response.data;
+};
+
+export type BirthdayClient = ClientOption;
+
+/** GET /api/clientes/cumpleanos-hoy — Clientes activos que cumplen años hoy (máx 50, array plano) */
+export const getBirthdaysToday = async (): Promise<BirthdayClient[]> => {
+    const response = await api.get<BirthdayClient[]>('/clientes/cumpleanos-hoy');
     return response.data;
 };
 

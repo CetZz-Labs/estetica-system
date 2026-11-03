@@ -5,6 +5,7 @@ import { Appointment } from '../models/Appointment';
 import { ServiceRecord } from '../models/ServiceRecord';
 import { PushSubscription } from '../models/PushSubscription';
 import { pushConfig } from '../config/pushConfig';
+import { findBirthdayClients } from './birthdayService';
 
 const isPushConfigured = (): boolean => {
     return Boolean(pushConfig.publicKey && pushConfig.privateKey && pushConfig.subject);
@@ -40,7 +41,8 @@ const buildTruncatedList = (entries: string[]): string => {
 };
 
 // UX-93: body con un cliente por línea; encabezados de sección en línea propia.
-export const buildPushBody = (turnosEntries: string[], retoquesEntries: string[]): string => {
+// UX-98: tercera sección opcional "Cumpleaños hoy:" (mismo estilo y truncado).
+export const buildPushBody = (turnosEntries: string[], retoquesEntries: string[], birthdayEntries: string[] = []): string => {
     const bodyParts: string[] = [];
     if (turnosEntries.length > 0) {
         bodyParts.push(`Turnos hoy:\n${buildTruncatedList(turnosEntries)}`);
@@ -48,8 +50,17 @@ export const buildPushBody = (turnosEntries: string[], retoquesEntries: string[]
     if (retoquesEntries.length > 0) {
         bodyParts.push(`Retoques pendientes:\n${buildTruncatedList(retoquesEntries)}`);
     }
+    if (birthdayEntries.length > 0) {
+        bodyParts.push(`Cumpleaños hoy:\n${buildTruncatedList(birthdayEntries)}`);
+    }
     return bodyParts.join('\n');
 };
+
+// UX-97: la push abre la vista manual de recordatorios al tocarla (el SW lee data.url).
+export const PUSH_TARGET_URL = '/recordatorios';
+
+export const buildPushPayload = (title: string, body: string): string =>
+    JSON.stringify({ title, body, data: { url: PUSH_TARGET_URL } });
 
 export const runPushReminderCheck = async (): Promise<void> => {
     if (!isPushConfigured()) {
@@ -71,7 +82,7 @@ export const runPushReminderCheck = async (): Promise<void> => {
         const tenantId = tenant._id;
 
         try {
-            const [turnosHoy, retoquesPendientes] = await Promise.all([
+            const [turnosHoy, retoquesPendientes, cumpleanosHoy] = await Promise.all([
                 Appointment.find({
                     tenantId,
                     isActive: true,
@@ -82,10 +93,12 @@ export const runPushReminderCheck = async (): Promise<void> => {
                     tenantId,
                     touchupStatus: 'pending',
                     nextTouchupDate: { $lte: endOfDay }
-                }).populate<{ client: { firstName?: string; lastName?: string } | null }>('client', 'firstName lastName').sort({ nextTouchupDate: 1 })
+                }).populate<{ client: { firstName?: string; lastName?: string } | null }>('client', 'firstName lastName').sort({ nextTouchupDate: 1 }),
+                // UX-98: el día de cumpleaños se calcula en la zona del tenant (a diferencia de turnos/retoques).
+                findBirthdayClients(tenantId, now, tenant.timezone || 'America/Argentina/Buenos_Aires')
             ]);
 
-            const total = turnosHoy.length + retoquesPendientes.length;
+            const total = turnosHoy.length + retoquesPendientes.length + cumpleanosHoy.length;
             if (total === 0) continue;
 
             const subscriptions = await PushSubscription.find({ tenantId });
@@ -95,10 +108,9 @@ export const runPushReminderCheck = async (): Promise<void> => {
             const turnosEntries = turnosHoy.map((appointment) => `${formatClientName(appointment.client)} ${formatTime(appointment.startTime)}`);
             const retoquesEntries = retoquesPendientes.map((record) => formatClientName(record.client));
 
-            const payload = JSON.stringify({
-                title: tenant.name,
-                body: buildPushBody(turnosEntries, retoquesEntries)
-            });
+            const birthdayEntries = cumpleanosHoy.map((client) => formatClientName(client));
+
+            const payload = buildPushPayload(tenant.name, buildPushBody(turnosEntries, retoquesEntries, birthdayEntries));
 
             for (const subscription of subscriptions) {
                 try {

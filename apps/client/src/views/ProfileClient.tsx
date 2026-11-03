@@ -1,13 +1,13 @@
 import { useParams, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { FiArrowLeft, FiPhone, FiCalendar, FiClock, FiFileText, FiBox, FiAlertCircle, FiEye, FiEdit2, FiTrash2, FiUser, FiPlus } from 'react-icons/fi';
+import { FiArrowLeft, FiPhone, FiGift, FiCalendar, FiClock, FiFileText, FiBox, FiAlertCircle, FiEye, FiEdit2, FiTrash2, FiUser, FiPlus } from 'react-icons/fi';
 
 import { getClientById, deleteClient as deleteClientApi } from '../api/clientApi';
 import { getClientRecords, deleteServiceRecord as deleteServiceRecordApi } from '../api/serviceRecordApi';
 import { getMe } from '../api/adminApi';
 import { handleApiError } from '../api/errorHandler';
 import type { Client, ServiceRecord, Paginated, AdminInfo } from '../types';
-import { formatDate } from '../utils/dates';
+import { formatDate, formatCalendarDate } from '../utils/dates';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import ClienteModal from '../components/ClienteModal';
@@ -134,6 +134,11 @@ export default function PerfilCliente() {
                                     <span className="flex items-center gap-1.5 bg-background px-3 py-1.5 rounded-lg border border-border">
                                         <FiPhone className="text-gray-400 shrink-0" />{cliente?.phone || 'Sin teléfono'}
                                     </span>
+                                    {cliente?.birthDate && (
+                                        <span className="flex items-center gap-1.5 bg-background px-3 py-1.5 rounded-lg border border-border">
+                                            <FiGift className="text-gray-400 shrink-0" />{formatCalendarDate(cliente.birthDate)}
+                                        </span>
+                                    )}
                                     <span className="flex items-center gap-1.5 bg-background px-3 py-1.5 rounded-lg border border-border text-xs uppercase tracking-widest font-semibold">
                                         Cliente desde {cliente ? new Date(cliente.createdAt).getFullYear() : ''}
                                     </span>

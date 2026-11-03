@@ -83,6 +83,22 @@ export const getProductOptions = async (
     return response.data;
 };
 
+/** Nombre del header (axios los expone en minúsculas) con el total de coincidencias de /productos/opciones. */
+const TOTAL_COUNT_HEADER = 'x-total-count';
+
+/** Igual que getProductOptions, pero además devuelve el total de coincidencias (header de respuesta). */
+export const getProductOptionsWithTotal = async (
+    { search, limit }: ProductOptionsParams = {}
+): Promise<{ options: ProductOption[]; total: number }> => {
+    const params: Record<string, string | number> = {};
+    if (search) params.search = search;
+    if (limit) params.limit = limit;
+    const response = await api.get<ProductOption[]>('/productos/opciones', { params });
+    const raw = Number(response.headers[TOTAL_COUNT_HEADER]);
+    const total = Number.isFinite(raw) && raw > 0 ? raw : response.data.length;
+    return { options: response.data, total };
+};
+
 /** POST /api/productos — Crea un nuevo producto */
 export const createProduct = async (data: ProductFormData): Promise<Product> => {
     const payload = { ...data, stock: Number(data.stock) };

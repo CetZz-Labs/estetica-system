@@ -20,7 +20,7 @@ export default function ClienteModal({ isOpen, onClose, clientToEdit }: Props) {
     const queryClient = useQueryClient();
 
     const { register, handleSubmit, formState: { errors }, reset } = useForm<ClientFormData>({
-        defaultValues: { firstName: '', lastName: '', phone: '', email: '', medicalNotes: '' }
+        defaultValues: { firstName: '', lastName: '', phone: '', email: '', birthDate: '', medicalNotes: '' }
     });
 
     useEffect(() => {
@@ -30,10 +30,11 @@ export default function ClienteModal({ isOpen, onClose, clientToEdit }: Props) {
                 lastName: clientToEdit.lastName,
                 phone: clientToEdit.phone || '',
                 email: clientToEdit.email || '',
+                birthDate: clientToEdit.birthDate?.slice(0, 10) ?? '',
                 medicalNotes: clientToEdit.medicalNotes || ''
             });
         } else if (isOpen) {
-            reset({ firstName: '', lastName: '', phone: '', email: '', medicalNotes: '' });
+            reset({ firstName: '', lastName: '', phone: '', email: '', birthDate: '', medicalNotes: '' });
         }
     }, [clientToEdit, isOpen, reset]);
 
@@ -133,6 +134,18 @@ export default function ClienteModal({ isOpen, onClose, clientToEdit }: Props) {
                         type="email"
                         className="w-full px-3.5 py-2.5 bg-bg border border-border rounded-ctrl text-sm text-text focus:outline-none focus:border-accent-rose transition-colors"
                         {...register('email')}
+                    />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                    <label htmlFor="birthDate" className="text-[11.5px] font-semibold tracking-wide text-muted uppercase flex justify-between">
+                        Fecha de nacimiento <span className="text-muted font-normal normal-case">Opcional</span>
+                    </label>
+                    <input
+                        id="birthDate"
+                        type="date"
+                        className="w-full px-3.5 py-2.5 bg-bg border border-border rounded-ctrl text-sm text-text focus:outline-none focus:border-accent-rose transition-colors"
+                        {...register('birthDate')}
                     />
                 </div>
 

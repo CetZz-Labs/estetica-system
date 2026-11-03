@@ -30,6 +30,7 @@ const app: Express = express()
 
 app.use(cors({
     origin: [process.env.FRONTEND_URL!],
+    exposedHeaders: ['X-Total-Count'],
     credentials: true
 }));
 

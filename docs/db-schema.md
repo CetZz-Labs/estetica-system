@@ -78,12 +78,14 @@ Clientes del centro de estética. Perfil con datos de contacto y notas médicas.
 | `lastName` | `String` | Sí | - | Apellido del cliente. `trim` |
 | `phone` | `String` | No | - | Teléfono de contacto. `trim` |
 | `email` | `String` | No | - | Email de contacto. `trim`, `lowercase`. Sin restricción de unicidad |
+| `birthDate` | `Date` | No | - | Fecha de nacimiento date-only (medianoche UTC). Opcional (UX-95) |
 | `medicalNotes` | `String` | No | - | Alergias, contraindicaciones, etc. `trim` |
 | `isActive` | `Boolean` | No, default `true` | - | Soft delete. Preserva integridad del historial de visitas |
 | `createdAt` | `Date` | Auto | - | Timestamp (Mongoose) |
 | `updatedAt` | `Date` | Auto | - | Timestamp (Mongoose) |
 
 **Reglas de negocio:**
+- `birthDate` se envía como `YYYY-MM-DD` (sin `.toDate()`); en `PUT`, `''` o `null` la borra (`$unset`). Mostrar con `formatCalendarDate` (UTC). No se soporta en carga masiva.
 - Soft delete: al desactivar (`isActive: false`) se conserva el historial de `servicerecords`.
 - Las notas médicas se muestran con badge naranja en la UI (`bg-orange-50 text-maison-orange`).
 
