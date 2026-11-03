@@ -56,6 +56,12 @@ export const runPushReminderCheck = async (): Promise<void> => {
         console.warn('pushReminderScheduler: claves VAPID no configuradas, se omite el envío de notificaciones push.');
         return;
     }
+// UX-97: la push abre la vista manual de recordatorios al tocarla (el SW lee data.url).
+export const PUSH_TARGET_URL = '/recordatorios';
+
+export const buildPushPayload = (title: string, body: string): string =>
+    JSON.stringify({ title, body, data: { url: PUSH_TARGET_URL } });
+
 
     // Simplificación de alcance (UX-68, ver impl_UX-68-backend.md): el "día calendario" se calcula
     // con la zona horaria del PROCESO servidor, no con tenant.timezone (a diferencia de P10 en
@@ -95,10 +101,7 @@ export const runPushReminderCheck = async (): Promise<void> => {
             const turnosEntries = turnosHoy.map((appointment) => `${formatClientName(appointment.client)} ${formatTime(appointment.startTime)}`);
             const retoquesEntries = retoquesPendientes.map((record) => formatClientName(record.client));
 
-            const payload = JSON.stringify({
-                title: tenant.name,
-                body: buildPushBody(turnosEntries, retoquesEntries)
-            });
+            const payload = buildPushPayload(tenant.name, buildPushBody(turnosEntries, retoquesEntries));
 
             for (const subscription of subscriptions) {
                 try {
