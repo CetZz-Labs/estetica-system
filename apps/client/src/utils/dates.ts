@@ -138,3 +138,29 @@ export const getYesterdayDateString = (): string => {
     const pad = (n: number) => String(n).padStart(2, '0');
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 };
+
+/**
+ * Devuelve la fecha LOCAL ("YYYY-MM-DD") de un Date o timestamp ISO. Usar para prefills de
+ * `<input type="date">` derivados de un instante real (ej. startTime de un turno): evita
+ * `toISOString().split('T')[0]`, que es UTC y corre el día entre 21:00 y 24:00 en Argentina (UX-102).
+ */
+export const toLocalDateString = (value: Date | string): string => {
+    const d = typeof value === 'string' ? new Date(value) : value;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/**
+ * Fecha sugerida del próximo retoque (UX-104): fecha de visita ("YYYY-MM-DD") + días por defecto
+ * del servicio. Función pura. Devuelve null si no hay sugerida (días <= 0), si la fecha de visita
+ * es inválida o si la sugerida cae antes de `todayStr` (el backend rechaza retoques pasados).
+ */
+export const computeSuggestedTouchup = (serviceDate: string, days: number | undefined, todayStr: string): string | null => {
+    if (!days || days <= 0 || !serviceDate) return null;
+    const [year, month, day] = serviceDate.split('-').map(Number);
+    if (!year || !month || !day) return null;
+    const date = new Date(year, month - 1, day);
+    date.setDate(date.getDate() + days);
+    const suggested = toLocalDateString(date);
+    return suggested < todayStr ? null : suggested;
+};

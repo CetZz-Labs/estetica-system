@@ -4,14 +4,17 @@ import { Service } from '../models/Service';
 import { Product } from '../models/Product';
 import { Client } from '../models/Client';
 import { Appointment } from '../models/Appointment';
+import { closeSupersededTouchups, resolveInitialTouchupStatus } from '../utils/touchups';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
-import { isBeforeCalendarDay, toLocalDateString } from '../utils/dateUtils';
+import { isBeforeCalendarDay, toLocalDateString, calendarDayOf } from '../utils/dateUtils';
+import { isFutureDateConfirmed, respondFutureDateConfirmation } from '../utils/futureDate';
+import { getInactiveClientIds } from '../utils/activeClients';
 
 // 1. Create (POST /api/registros)
 export const createServiceRecord = async (req: Request, res: Response) => {
     try {
-        const { client, service, professional, serviceDate, notes, productsUsed, nextTouchupDate, isBackfill } = req.body;
+        const { client, service, professional, serviceDate, notes, productsUsed, nextTouchupDate, isBackfill, confirmFutureDate } = req.body;
         const tenantId = req.tenantId;
 
         // 0. VALIDACIÓN MULTI-TENANT: el cliente del body debe pertenecer al tenant autenticado
@@ -81,6 +84,12 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             }
         }
 
+        // UX-102: el modo normal permite fecha futura (UX-69) pero exige confirmación explícita.
+        // 409 antes de tocar stock/retoques. El modo backfill ya exige fecha pasada.
+        if (!backfillFlag && serviceDateStr > todayLocalStr && !isFutureDateConfirmed(confirmFutureDate)) {
+            return respondFutureDateConfirmation(res);
+        }
+
         // 2. LÓGICA DE DESCUENTO DE STOCK (solo productos del tenant)
         if (productsUsed && Array.isArray(productsUsed) && productsUsed.length > 0) {
             for (const item of productsUsed) {
@@ -129,23 +138,14 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             }
         }
 
-        // ⭐️ 3. LÓGICA DE AUTO-COMPLETADO DE RETOQUES (NUEVO)
-        // Buscamos si el cliente tenía retoques pendientes para este mismo servicio y los cerramos.
-        // UX-13: solo se auto-completan los retoques cuya fecha (nextTouchupDate) ya fue superada
-        // por esta nueva visita (anterior o igual a serviceDate). Un retoque pendiente con fecha
-        // futura respecto a esta visita debe permanecer intacto ('pending').
-        await ServiceRecord.updateMany(
-            {
-                tenantId: tenantId,
-                client: client,
-                service: service,
-                touchupStatus: 'pending',
-                nextTouchupDate: { $lte: new Date(serviceDate) }
-            },
-            {
-                $set: { touchupStatus: 'completed' }
-            }
-        );
+        // 3. Auto-completado de retoques (UX-101): se cierran por visita de origen — toda visita
+        // pendiente del mismo tenant+client+service con serviceDate anterior a esta. Reemplaza
+        // el criterio UX-13 (comparaba nextTouchupDate). Corre antes de crear la nueva.
+        const touchupScope = { tenantId: tenantId!, client, service, serviceDate };
+        await closeSupersededTouchups(touchupScope);
+        // Nace 'completed' si no tiene retoque programado o si ya existe una visita posterior
+        // (carga retroactiva); 'pending' solo cuando representa un retoque futuro vigente.
+        const initialTouchupStatus = await resolveInitialTouchupStatus(touchupScope, finalNextTouchupDate);
 
         // 4. Crear el registro con la nueva estructura de productos
         const newRecord = new ServiceRecord({
@@ -157,7 +157,7 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             notes,
             productsUsed,
             nextTouchupDate: finalNextTouchupDate,
-            touchupStatus: 'pending' // Este nuevo registro nace pendiente para el FUTURO retoque
+            touchupStatus: initialTouchupStatus
         });
 
         const savedRecord = await newRecord.save();
@@ -203,8 +203,10 @@ export const getServiceRecords = async (req: Request, res: Response) => {
         const { clientId, serviceId, professionalId, dateFrom, dateTo } = req.query;
 
         // Filtro SIEMPRE scopeado por tenant. Filtros combinados server-side.
+        // UX-99: excluir visitas de clientas dadas de baja (también si se filtra por clientId).
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
         const filter: Record<string, unknown> = { tenantId: req.tenantId };
-        if (clientId) filter.client = clientId;
+        filter.client = clientId ? { $eq: clientId, $nin: inactiveIds } : { $nin: inactiveIds };
         if (serviceId) filter.service = serviceId;
         if (professionalId) filter.professional = professionalId;
         if (dateFrom || dateTo) {
@@ -244,6 +246,12 @@ export const getClientRecords = async (req: Request, res: Response) => {
         const limit = Math.min(100, Math.max(1, Number(req.query.limit) || PAGE_SIZE));
         const { dateFrom, dateTo } = req.query;
 
+        // UX-99 (P2): la clienta debe existir en el tenant y estar activa; si no, 404.
+        const activeClient = await Client.findOne({ _id: clientId, tenantId: req.tenantId, isActive: true });
+        if (!activeClient) {
+            return res.status(404).json({ error: 'Cliente no encontrado' });
+        }
+
         const filter: Record<string, unknown> = { tenantId: req.tenantId, client: clientId };
         if (dateFrom || dateTo) {
             const serviceDateFilter: Record<string, Date> = {};
@@ -277,8 +285,11 @@ export const getClientRecords = async (req: Request, res: Response) => {
 export const getUpcomingTouchups = async (req: Request, res: Response) => {
     try {
         // Buscamos los que están pendientes. También nos aseguramos de que tengan una fecha programada.
+        // UX-99: excluir clientas de baja ANTES del limit.
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
         const records = await ServiceRecord.find({
             tenantId: req.tenantId,
+            client: { $nin: inactiveIds },
             touchupStatus: 'pending',
             nextTouchupDate: { $ne: null }
         })
@@ -312,17 +323,30 @@ export const updateServiceRecord = async (req: Request, res: Response) => {
         // Whitelist explícita de campos editables (anti mass-assignment).
         // tenantId, client y service NO son editables vía PUT.
         // productsUsed SÍ es editable (UX-67) vía reconciliación de stock por delta (ver abajo).
-        const { serviceDate, notes, nextTouchupDate, touchupStatus, productsUsed } = req.body;
+        const { serviceDate, notes, nextTouchupDate, touchupStatus, productsUsed, confirmFutureDate } = req.body;
+
+        // Resolución única del tenant/tz (guards UX-27 y UX-102), solo si algún guard aplica.
+        const needsTz = (nextTouchupDate !== undefined && nextTouchupDate !== null) || serviceDate !== undefined;
+        const tenant = needsTz ? await Tenant.findById(req.tenantId) : null;
+        const tz = tenant?.timezone || 'America/Argentina/Buenos_Aires';
 
         // UX-27: nextTouchupDate no puede ser una fecha ya pasada. Se compara contra el día
         // calendario actual (no el instante exacto): si cae hoy, es válido aunque la hora ya
         // haya pasado. El "hoy" se calcula en la zona horaria del tenant (no la del proceso
         // servidor), mismo patrón que `checkBusinessHours` en appointmentController.ts.
         if (nextTouchupDate !== undefined && nextTouchupDate !== null) {
-            const tenant = await Tenant.findById(req.tenantId);
-            const tz = tenant?.timezone || 'America/Argentina/Buenos_Aires';
             if (isBeforeCalendarDay(new Date(nextTouchupDate), new Date(), tz)) {
                 return res.status(400).json({ error: 'La fecha de próximo retoque no puede ser anterior al día de hoy' });
+            }
+        }
+
+        // UX-102: solo si serviceDate CAMBIA a un día calendario futuro (tz del tenant) se exige
+        // confirmación; reenviar la misma fecha futura ya confirmada no la repite. Antes de mutar stock.
+        if (serviceDate !== undefined && !isFutureDateConfirmed(confirmFutureDate)) {
+            const newDay = calendarDayOf(serviceDate, tz);
+            const currentDay = existingRecord.serviceDate.toISOString().slice(0, 10);
+            if (newDay > toLocalDateString(new Date(), tz) && newDay !== currentDay) {
+                return respondFutureDateConfirmation(res);
             }
         }
 
@@ -505,6 +529,31 @@ export const deleteServiceRecord = async (req: Request, res: Response) => {
             return res.status(404).json({ error: 'Registro no encontrado' });
         }
 
+        // UX-100: si la visita venía de un turno completado, el turno vuelve a 'pending'
+        // para no quedar trabado en "completado sin visita".
+        if (deletedRecord.appointment) {
+            await Appointment.updateOne(
+                { _id: deletedRecord.appointment, tenantId: req.tenantId, status: 'completed' },
+                { $set: { status: 'pending' } }
+            );
+        }
+
+        // UX-100: cancelar el turno-retoque auto-creado por esta visita (heurística sin vínculo:
+        // mismo tenant/clienta/servicio/fecha de retoque, nota automática y aún pendiente).
+        if (deletedRecord.nextTouchupDate) {
+            await Appointment.updateMany(
+                {
+                    tenantId: req.tenantId,
+                    client: deletedRecord.client,
+                    service: deletedRecord.service,
+                    startTime: deletedRecord.nextTouchupDate,
+                    notes: 'Retoque programado automáticamente',
+                    status: 'pending',
+                },
+                { $set: { status: 'cancelled', cancelReason: 'Visita de origen eliminada' } }
+            );
+        }
+
         return res.status(200).json({
             message: 'Registro eliminado físicamente de forma exitosa',
             record: deletedRecord
@@ -519,7 +568,8 @@ export const deleteServiceRecord = async (req: Request, res: Response) => {
 export const getRecentRecords = async (req: Request, res: Response) => {
     try {
         // Traemos los últimos 10 servicios registrados del tenant, sin importar el estado del retoque
-        const records = await ServiceRecord.find({ tenantId: req.tenantId })
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
+        const records = await ServiceRecord.find({ tenantId: req.tenantId, client: { $nin: inactiveIds } })
             .populate('client', 'firstName lastName')
             .populate('service', 'name')
             .sort({ createdAt: -1 }) // Los creados más recientemente primero

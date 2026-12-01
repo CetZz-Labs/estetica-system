@@ -70,6 +70,12 @@ export default function PerfilCliente() {
         onSuccess: () => {
             toast.success('Cliente eliminado');
             queryClient.invalidateQueries({ queryKey: ['clients'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+            queryClient.invalidateQueries({ queryKey: ['upcoming-touchups'] });
+            queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+            queryClient.invalidateQueries({ queryKey: ['appointments'] });
+            queryClient.invalidateQueries({ queryKey: ['service-records'] });
+            queryClient.invalidateQueries({ queryKey: ['pending-registration'] });
             navigate('/clientes');
         },
         onError: (error) => handleApiError(error, 'Error al eliminar el cliente')
@@ -86,6 +92,11 @@ export default function PerfilCliente() {
             queryClient.invalidateQueries({ queryKey: ['service-records'] });
             queryClient.invalidateQueries({ queryKey: ['client-history'] });
             queryClient.invalidateQueries({ queryKey: ['products'] });
+            queryClient.invalidateQueries({ queryKey: ['pending-registration'] });
+            queryClient.invalidateQueries({ queryKey: ['appointments'] });
+            queryClient.invalidateQueries({ queryKey: ['upcoming-touchups'] });
+            queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             setConfirmDeleteRecord(null);
         },
         onError: (error) => handleApiError(error, 'No se puede eliminar el registro de visita'),

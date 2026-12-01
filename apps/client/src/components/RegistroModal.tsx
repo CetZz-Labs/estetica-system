@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,17 +9,21 @@ import type { ProductOption } from "../api/productApi";
 import { getServices } from "../api/serviceApi";
 import { getProfessionals } from "../api/professionalApi";
 import { createServiceRecord, type ServiceRecordPayload } from "../api/serviceRecordApi";
-import { completeAppointment, getAppointments } from "../api/appointmentApi";
+import { completeAppointment, getAppointments, getFirstFreeSlot } from "../api/appointmentApi";
 import { getDisponibilidad } from "../api/disponibilidadApi";
 import type { BusinessHours } from "../api/disponibilidadApi";
-import { handleApiError } from "../api/errorHandler";
+import { handleApiError, isFutureDateConfirmation } from "../api/errorHandler";
 import type { Service, Professional, Appointment } from "../types";
 import Modal from "./ui/Modal";
+import FutureDateConfirmModal from "./ui/FutureDateConfirmModal";
 import RemainingLevelSlider from "./ui/RemainingLevelSlider";
 import ClientAsyncSelect from "./ui/ClientAsyncSelect";
 import ProductAsyncSelect,{ type ProductSelectOption } from "./ui/ProductAsyncSelect";
 import { getAvailableSlots, getLocalDayRangeISO } from "../utils/timeSlots";
-import { getTodayDateString, getYesterdayDateString } from "../utils/dates";
+import { computeSuggestedTouchup, formatCalendarDate, getTodayDateString, getYesterdayDateString } from "../utils/dates";
+
+// Hora del próximo retoque cuando no hay hueco libre o falla la consulta (UX-104).
+const FALLBACK_TOUCHUP_TIME = '09:00';
 
 interface SelectOption {
     value: string;
@@ -110,7 +114,7 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
             client: preselectedClientId || '',
             service: preselectedServiceId || '',
             professional: preselectedProfessionalId || '',
-            serviceDate: preselectedServiceDate || (pastVisitMode ? getYesterdayDateString() : new Date().toISOString().split('T')[0]),
+            serviceDate: preselectedServiceDate || (pastVisitMode ? getYesterdayDateString() : getTodayDateString()),
             notes: '',
             touchupDate: '',
             touchupTime: '',
@@ -126,7 +130,17 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
     const watchedTouchupDate = watch('touchupDate');
     const watchedTouchupTime = watch('touchupTime');
     const selectedService = services?.find(s => s._id === watchedServiceId);
-    const hasSuggestedTouchup = (selectedService?.defaultTouchupDays ?? 0) > 0 && !!watchedServiceDate;
+    const defaultTouchupDays = selectedService?.defaultTouchupDays;
+    const suggestedTouchupDate = computeSuggestedTouchup(watchedServiceDate, defaultTouchupDays, getTodayDateString());
+    const hasSuggestedTouchup = suggestedTouchupDate !== null;
+
+    // UX-104: true cuando el usuario editó fecha/hora del retoque a mano (incluido borrar):
+    // desde ahí no se pisa. Se resetea al abrir y al presionar "Usar sugerida".
+    const touchupTouchedRef = useRef(false);
+    const slotAbortRef = useRef<AbortController | null>(null);
+    const [suggestNonce, setSuggestNonce] = useState(0);
+    // UX-102: payload pendiente de confirmar cuando el backend responde 409 de fecha futura.
+    const [pendingFuturePayload, setPendingFuturePayload] = useState<ServiceRecordPayload | null>(null);
 
     // Turnos del profesional en la fecha elegida para el retoque — insumo para calcular
     // los horarios libres, independiente de la fecha del servicio que se está registrando.
@@ -166,16 +180,43 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
         return slots.map((t) => ({ value: t, label: t }));
     }, [availableTouchupSlots, watchedTouchupTime]);
 
+    // "Usar sugerida" re-habilita el autocompletado y fuerza una nueva pasada del efecto.
     const handleUseSuggestedDate = () => {
-        if (!selectedService || !watchedServiceDate) return;
-        const [year, month, day] = watchedServiceDate.split('-').map(Number);
-        const date = new Date(year, month - 1, day);
-        date.setDate(date.getDate() + (selectedService.defaultTouchupDays || 0));
-        const pad = (n: number) => String(n).padStart(2, '0');
-        const suggestedDate = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-        setValue('touchupDate', suggestedDate);
-        setValue('touchupTime', '09:00');
+        touchupTouchedRef.current = false;
+        setSuggestNonce((n) => n + 1);
     };
+
+    // UX-104: autocompleta el próximo retoque (fecha = visita + días del servicio, hora = primer
+    // hueco libre) mientras el usuario no lo haya tocado. setValue programático no dispara onChange,
+    // así que no marca "tocado" ni genera loops.
+    useEffect(() => {
+        if (!isOpen || pastVisitMode || touchupTouchedRef.current) return;
+        slotAbortRef.current?.abort();
+
+        const suggested = computeSuggestedTouchup(watchedServiceDate, defaultTouchupDays, getTodayDateString());
+        if (!suggested) {
+            setValue('touchupDate', '');
+            setValue('touchupTime', '');
+            return;
+        }
+
+        const controller = new AbortController();
+        slotAbortRef.current = controller;
+        setValue('touchupDate', suggested);
+        // Fallback inmediato (09:00); se reemplaza si el primer hueco llega a tiempo y el usuario no tocó nada.
+        setValue('touchupTime', FALLBACK_TOUCHUP_TIME);
+        getFirstFreeSlot(
+            { date: suggested, duration: touchupDurationMin, ...(watchedProfessional ? { professional: watchedProfessional } : {}) },
+            controller.signal
+        )
+            .then((slot) => {
+                if (controller.signal.aborted || touchupTouchedRef.current || !slot.time) return;
+                setValue('touchupTime', slot.time);
+            })
+            .catch(() => { /* consulta fallida o cancelada: queda el fallback 09:00 */ });
+
+        return () => controller.abort();
+    }, [isOpen, pastVisitMode, watchedServiceId, watchedServiceDate, defaultTouchupDays, touchupDurationMin, watchedProfessional, suggestNonce, setValue]);
 
     const handleCloseModal = () => {
         setSelectedProductOption(null);
@@ -187,16 +228,21 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
     useEffect(() => {
         if (isOpen) {
             setProductInfo({});
+            touchupTouchedRef.current = false;
+            setPendingFuturePayload(null);
             reset({
                 client: preselectedClientId || '',
                 service: preselectedServiceId || '',
                 professional: preselectedProfessionalId || '',
-                serviceDate: preselectedServiceDate || (pastVisitMode ? getYesterdayDateString() : new Date().toISOString().split('T')[0]),
+                serviceDate: preselectedServiceDate || (pastVisitMode ? getYesterdayDateString() : getTodayDateString()),
                 notes: '',
                 touchupDate: '',
                 touchupTime: '',
                 productsUsed: []
             });
+            // Fuerza re-ejecutar el autocompletado de retoque tras el reset (UX-104), aunque
+            // servicio/fecha no hayan cambiado respecto de la sesión anterior.
+            setSuggestNonce((n) => n + 1);
         }
     }, [isOpen, preselectedClientId, preselectedServiceId, preselectedProfessionalId, preselectedServiceDate, pastVisitMode, reset]);
 
@@ -223,8 +269,22 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
 
             handleCloseModal();
         },
-        onError: (error) => handleApiError(error, 'Error al registrar la visita')
+        onError: (error, variables) => {
+            // UX-102: el 409 de fecha futura no es un error, pide confirmación (sin toast).
+            if (isFutureDateConfirmation(error)) {
+                setPendingFuturePayload(variables);
+                return;
+            }
+            handleApiError(error, 'Error al registrar la visita');
+        }
     });
+
+    const handleConfirmFutureDate = () => {
+        if (!pendingFuturePayload) return;
+        const payload = { ...pendingFuturePayload, confirmFutureDate: true };
+        setPendingFuturePayload(null);
+        mutate(payload);
+    };
 
     const onSubmit = (data: RegistroFormValues) => {
         const { touchupDate, touchupTime, productsUsed, ...rest } = data;
@@ -280,6 +340,7 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
     );
 
     return (
+        <>
         <Modal
             isOpen={isOpen}
             onClose={handleCloseModal}
@@ -389,7 +450,7 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
                                 )}
                             </div>
                             <div className="grid grid-cols-2 gap-2">
-                                <input type="date" min={getTodayDateString()} className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring" {...register('touchupDate')} />
+                                <input type="date" min={getTodayDateString()} className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring" {...register('touchupDate', { onChange: () => { touchupTouchedRef.current = true; } })} />
                                 <Controller
                                     name="touchupTime"
                                     control={control}
@@ -410,7 +471,10 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
                                             noOptionsMessage={() => "Sin horarios disponibles"}
                                             isDisabled={!watchedTouchupDate}
                                             value={touchupTimeOptions.find(t => t.value === field.value) || null}
-                                            onChange={(val) => field.onChange(val?.value)}
+                                            onChange={(val) => {
+                                                touchupTouchedRef.current = true;
+                                                field.onChange(val?.value);
+                                            }}
                                         />
                                     )}
                                 />
@@ -524,5 +588,14 @@ export default function RegistroModal({ isOpen, onClose, preselectedClientId, pr
                 </div>
             </form>
         </Modal>
+        {/* Después del Modal principal: ambos son fixed z-50 sin portal, el posterior queda encima. */}
+        <FutureDateConfirmModal
+            isOpen={isOpen && pendingFuturePayload !== null}
+            dateLabel={pendingFuturePayload ? formatCalendarDate(pendingFuturePayload.serviceDate) : ''}
+            isPending={isPending}
+            onConfirm={handleConfirmFutureDate}
+            onCancel={() => setPendingFuturePayload(null)}
+        />
+        </>
     );
 }

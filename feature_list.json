@@ -1820,6 +1820,93 @@
         "buildPushBody suma 'Cumpleaños hoy:' y el scheduler envía aunque solo haya cumpleaños",
         "Builds/lint exit 0; tests (incl. 29-feb y aislamiento por tenant)"
       ]
+    },
+    {
+      "id": "UX-99",
+      "name": "Clienta dada de baja no deja datos huérfanos visibles",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Al dar de baja (soft delete, isActive:false) a una clienta, sus visitas, turnos y retoques siguen apareciendo en Historial, Inicio y /dashboard/stats (y la visita queda 'Sin asignar'). Se filtran por isActive de la clienta en todas las consultas (sin borrado en cascada) y se provee un script de limpieza/diagnóstico de huérfanos ya existentes.",
+      "acceptance_criteria": [
+        "Historial de visitas, turnos (agenda/Inicio), retoques y recordatorios no muestran registros de clientas con isActive:false",
+        "GET /dashboard/stats y reportes no cuentan clientas inactivas ni sus registros",
+        "Todo filtrado por tenantId; sin borrado físico",
+        "Script/documentación para identificar los huérfanos existentes (sin destruir datos)",
+        "Builds/lint exit 0; tests (incl. aislamiento por tenant)"
+      ]
+    },
+    {
+      "id": "UX-100",
+      "name": "Turno completado sin visita no queda trabado",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Al borrar una visita generada desde un turno completado, el turno queda 'completado' sin acciones y el Inicio muestra para siempre 'turno completado sin visita registrada'. Al borrar la visita el turno vuelve a 'pendiente'.",
+      "acceptance_criteria": [
+        "Borrar una visita vinculada a un turno completado devuelve el turno a pendiente (tenant-scoped)",
+        "El aviso 'turno completado sin visita' deja de mostrarse tras el borrado",
+        "Builds/lint exit 0; tests"
+      ]
+    },
+    {
+      "id": "UX-101",
+      "name": "Retoques pendientes se cierran al volver la clienta",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Al registrar una visita (createServiceRecord o completeAppointment) se marcan como completed los retoques pendientes de la misma clienta y servicio cuya visita de origen es anterior a la nueva, aunque su fecha programada sea futura. Una visita sin nextTouchupDate nace completed. Script de limpieza dry-run con --apply para los retoques falsos existentes.",
+      "acceptance_criteria": [
+        "Helper único usado por createServiceRecord y completeAppointment: pending del mismo tenant+client+service con serviceDate < D pasan a completed",
+        "No toca otro servicio, otra clienta ni otro tenant",
+        "Visita backdated con visita posterior del mismo par nace completed; visita sin nextTouchupDate nace completed",
+        "Script diagnose-ux101-stale-touchups.ts: dry-run por defecto, --apply para completar, idempotente",
+        "Docs gov-visit y patterns P6 actualizadas",
+        "Builds exit 0; tests (caso del reporte 2/10 + 15/10, otro servicio, otro tenant, backdated, completeAppointment)"
+      ]
+    },
+    {
+      "id": "UX-102",
+      "name": "Confirmación al completar turno futuro o registrar visita futura",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Completar un turno de un día calendario futuro (tz del tenant) o registrar/editar una visita con fecha futura requiere confirmación explícita: el backend responde 409 con code FUTURE_DATE_CONFIRMATION_REQUIRED salvo que el body traiga confirmFutureDate:true; el frontend muestra un modal de confirmación. Botón completar deshabilitado visible (color+icono+texto) en turnos futuros no aplica: se pide confirmación al usar la acción. Fecha por defecto local (no UTC) en RegistroModal/Turnos.",
+      "acceptance_criteria": [
+        "completeAppointment, createServiceRecord y updateServiceRecord responden 409 FUTURE_DATE_CONFIRMATION_REQUIRED si la fecha es de un día calendario futuro en la tz del tenant y no viene confirmFutureDate:true; con la confirmación se procede",
+        "Turno de hoy con hora futura se completa sin confirmación",
+        "Frontend: modal de confirmación (no confirm()) que reintenta con confirmFutureDate:true; fecha por defecto en hora local, no UTC",
+        "Builds/lint exit 0; tests incl. borde de tz"
+      ]
+    },
+    {
+      "id": "UX-103",
+      "name": "Validación y normalización de teléfono (E.164)",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Client.phone se valida y se normaliza al guardar: formato argentino a +549..., E.164 extranjero válido aceptado tal cual, vacío = sin teléfono. Carga masiva: la fila con teléfono inválido se crea sin teléfono y se informa. Script de normalización de datos existentes dry-run con --apply.",
+      "acceptance_criteria": [
+        "utils/phone.ts normalizeArPhone: rechaza letras, largos inválidos, números sin código de área y ambiguos; acepta +54/54/0/9/15 según propuesta; extranjero E.164 válido pasa tal cual",
+        "POST/PUT /clientes y carga masiva validan y normalizan; 400 con mensaje claro en POST/PUT",
+        "ClienteModal con error inline por campo",
+        "Script normalize-client-phones.ts dry-run por defecto, --apply, tenant-scoped, no toca ambiguos/inválidos",
+        "Builds/lint exit 0; tests"
+      ]
+    },
+    {
+      "id": "UX-104",
+      "name": "Próximo retoque autocompletado en Registrar visita",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "En Registrar visita (modo normal), el próximo retoque se completa solo con fecha = visita + defaultTouchupDays del servicio y hora = primer hueco libre de ese día (según disponibilidad/agenda). Editable y borrable sin que se vuelva a pisar; no aplica en edición ni en modo visita pasada.",
+      "acceptance_criteria": [
+        "Al elegir servicio con defaultTouchupDays el campo se autocompleta; recalcula al cambiar servicio/fecha solo si el usuario no lo tocó (ni lo borró)",
+        "Hora = primer hueco libre del día sugerido; si no hay hueco, fecha sin hora o fallback razonable documentado",
+        "No autocompleta en edición ni pastVisitMode ni si la sugerida cae antes de hoy",
+        "Builds/lint exit 0"
+      ]
     }
   ]
 }

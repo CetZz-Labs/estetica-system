@@ -4,6 +4,18 @@ import { Tenant } from '../models/Tenant';
 import { findBirthdayClients } from '../services/birthdayService';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination';
 import { escapeRegex } from '../utils/regex';
+import { isBlankPhone, normalizeArPhone, PHONE_ERROR_MESSAGE } from '../utils/phone';
+
+// UX-103: el teléfono se guarda normalizado (+549...), así que "11 5555-1234" no matchea por
+// regex literal. Si el término parece un teléfono (≥ 3 dígitos), también se busca por sus dígitos.
+const phoneSearchConditions = (search: string) => {
+    const conditions: Record<string, unknown>[] = [{ phone: new RegExp(escapeRegex(search), 'i') }];
+    if (/^[\d\s\-().+]+$/.test(search)) {
+        const digits = search.replace(/\D/g, '').replace(/^0/, '');
+        if (digits.length >= 3) conditions.push({ phone: new RegExp(escapeRegex(digits)) });
+    }
+    return conditions;
+};
 
 // 1. Create (POST /api/clientes)
 export const createClient = async (req: Request, res: Response) => {
@@ -14,7 +26,7 @@ export const createClient = async (req: Request, res: Response) => {
             tenantId: req.tenantId,
             firstName,
             lastName,
-            phone,
+            phone: isBlankPhone(phone) ? undefined : normalizeArPhone(phone),
             email,
             medicalNotes,
             birthDate: birthDate || undefined,
@@ -41,7 +53,7 @@ export const getClients = async (req: Request, res: Response) => {
         const filter: Record<string, unknown> = { tenantId: req.tenantId, isActive: true };
         if (search) {
             const regex = new RegExp(escapeRegex(search), 'i');
-            filter.$or = [{ firstName: regex }, { lastName: regex }, { phone: regex }];
+            filter.$or = [{ firstName: regex }, { lastName: regex }, ...phoneSearchConditions(search)];
         }
 
         const [data, total] = await Promise.all([
@@ -88,7 +100,7 @@ export const getClientOptions = async (req: Request, res: Response) => {
         const filter: Record<string, unknown> = { tenantId: req.tenantId, isActive: true };
         if (search) {
             const regex = new RegExp(escapeRegex(search), 'i');
-            filter.$or = [{ firstName: regex }, { lastName: regex }, { phone: regex }];
+            filter.$or = [{ firstName: regex }, { lastName: regex }, ...phoneSearchConditions(search)];
         }
         const clients = await Client.find(filter).select(projection).sort({ lastName: 1, firstName: 1 }).limit(limit);
         return res.status(200).json(clients);
@@ -126,6 +138,13 @@ export const updateClient = async (req: Request, res: Response) => {
         // UX-95: '' o null borran la fecha ($unset); string válido la setea; undefined no la toca
         const clearBirthDate = birthDate === '' || birthDate === null;
 
+        // UX-103: '' o null borran el teléfono ($unset); con contenido se normaliza (ya validado en la ruta).
+        const clearPhone = phone !== undefined && isBlankPhone(phone);
+        const normalizedPhone = phone !== undefined && !clearPhone ? normalizeArPhone(phone) : undefined;
+        if (phone !== undefined && !clearPhone && normalizedPhone === null) {
+            return res.status(400).json({ error: PHONE_ERROR_MESSAGE });
+        }
+
         // Actualizamos buscando por ID dentro del tenant y asegurándonos de que esté activo
         const updatedClient = await Client.findOneAndUpdate(
             { _id: id, tenantId: req.tenantId, isActive: true },
@@ -133,12 +152,14 @@ export const updateClient = async (req: Request, res: Response) => {
                 $set: {
                     ...(firstName !== undefined && { firstName }),
                     ...(lastName !== undefined && { lastName }),
-                    ...(phone !== undefined && { phone }),
+                    ...(normalizedPhone && { phone: normalizedPhone }),
                     ...(email !== undefined && { email }),
                     ...(medicalNotes !== undefined && { medicalNotes }),
                     ...(birthDate && { birthDate })
                 },
-                ...(clearBirthDate && { $unset: { birthDate: 1 } })
+                ...((clearBirthDate || clearPhone) && {
+                    $unset: { ...(clearBirthDate && { birthDate: 1 }), ...(clearPhone && { phone: 1 }) }
+                })
             },
             { new: true, runValidators: true } // new: true devuelve el doc actualizado
         );
@@ -191,6 +212,7 @@ export const createBulkClients = async (req: Request, res: Response) => {
 
         let created = 0;
         let skipped = 0;
+        let invalidPhones = 0;
 
         for (const cli of clients) {
             const firstName = String(cli.firstName || '').trim();
@@ -214,11 +236,19 @@ export const createBulkClients = async (req: Request, res: Response) => {
                 continue;
             }
 
+            // UX-103: teléfono inválido no rechaza el lote: la fila se crea SIN teléfono y se informa.
+            let phone: string | undefined;
+            const rawPhone = cli.phone === undefined || cli.phone === null ? '' : String(cli.phone);
+            if (!isBlankPhone(rawPhone)) {
+                phone = normalizeArPhone(rawPhone) ?? undefined;
+                if (!phone) invalidPhones++;
+            }
+
             await Client.create({
                 tenantId: req.tenantId,
                 firstName,
                 lastName,
-                phone: String(cli.phone || '').trim() || undefined,
+                phone,
                 email: String(cli.email || '').trim() || undefined,
                 medicalNotes: String(cli.medicalNotes || '').trim() || undefined,
                 isActive: true
@@ -227,7 +257,8 @@ export const createBulkClients = async (req: Request, res: Response) => {
         }
 
         return res.status(200).json({
-            message: `Carga completada: ${created} cliente${created !== 1 ? 's' : ''} creado${created !== 1 ? 's' : ''}, ${skipped} omitido${skipped !== 1 ? 's' : ''} (ya existían o faltaban datos).`
+            message: `Carga completada: ${created} cliente${created !== 1 ? 's' : ''} creado${created !== 1 ? 's' : ''}, ${skipped} omitido${skipped !== 1 ? 's' : ''} (ya existían o faltaban datos).${invalidPhones > 0 ? ` ${invalidPhones} cliente${invalidPhones !== 1 ? 's quedaron' : ' quedó'} sin teléfono por tener un teléfono inválido.` : ''}`,
+            invalidPhones
         });
     } catch (error: any) {
         console.error('Error en carga masiva de clientes:', error);

@@ -50,6 +50,8 @@ export const completeAppointment = async (id: string, data: {
     notes?: string;
     productsUsed?: { product: string; quantity: number }[];
     nextTouchupDate?: string;
+    /** UX-102: reintento tras el 409 FUTURE_DATE_CONFIRMATION_REQUIRED. */
+    confirmFutureDate?: boolean;
 }): Promise<{ serviceRecord: ServiceRecord; appointment: Appointment; touchupAppointment?: Appointment }> => {
     const { data: result } = await api.post(`/turnos/${id}/complete`, data);
     return result;
@@ -57,6 +59,21 @@ export const completeAppointment = async (id: string, data: {
 
 export const getPendingRegistration = async (): Promise<Appointment[]> => {
     const { data } = await api.get('/turnos/pending-registration');
+    return data;
+};
+
+export interface FirstFreeSlot {
+    date: string;
+    /** Hora local del tenant "HH:mm", o null si ese día no hay hueco (cerrado, bloqueado o lleno). */
+    time: string | null;
+}
+
+/** GET /api/turnos/primer-hueco — Primer horario libre de un día (UX-104). */
+export const getFirstFreeSlot = async (
+    params: { date: string; duration?: number; professional?: string },
+    signal?: AbortSignal
+): Promise<FirstFreeSlot> => {
+    const { data } = await api.get('/turnos/primer-hueco', { params, signal });
     return data;
 };
 

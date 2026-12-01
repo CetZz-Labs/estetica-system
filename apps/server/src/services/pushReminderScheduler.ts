@@ -6,6 +6,7 @@ import { ServiceRecord } from '../models/ServiceRecord';
 import { PushSubscription } from '../models/PushSubscription';
 import { pushConfig } from '../config/pushConfig';
 import { findBirthdayClients } from './birthdayService';
+import { getInactiveClientIds } from '../utils/activeClients';
 
 const isPushConfigured = (): boolean => {
     return Boolean(pushConfig.publicKey && pushConfig.privateKey && pushConfig.subject);
@@ -82,15 +83,18 @@ export const runPushReminderCheck = async (): Promise<void> => {
         const tenantId = tenant._id;
 
         try {
+            const inactiveIds = await getInactiveClientIds(tenantId); // UX-99 (una vez por tenant)
             const [turnosHoy, retoquesPendientes, cumpleanosHoy] = await Promise.all([
                 Appointment.find({
                     tenantId,
+                    client: { $nin: inactiveIds },
                     isActive: true,
                     status: { $in: ['pending', 'confirmed'] },
                     startTime: { $gte: startOfDay, $lte: endOfDay }
                 }).populate<{ client: { firstName?: string; lastName?: string } | null }>('client', 'firstName lastName').sort({ startTime: 1 }),
                 ServiceRecord.find({
                     tenantId,
+                    client: { $nin: inactiveIds },
                     touchupStatus: 'pending',
                     nextTouchupDate: { $lte: endOfDay }
                 }).populate<{ client: { firstName?: string; lastName?: string } | null }>('client', 'firstName lastName').sort({ nextTouchupDate: 1 }),

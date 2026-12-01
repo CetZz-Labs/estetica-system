@@ -227,13 +227,11 @@ describe('EP-08 — Aislamiento multi-tenant', () => {
         expect(res.body).toHaveLength(1);
     });
 
-    it('GET /api/registros/cliente/:id de un cliente ajeno devuelve lista vacía', async () => {
+    it('GET /api/registros/cliente/:id de un cliente ajeno devuelve 404', async () => {
         asUser(USER_A);
         const res = await request(app).get(`/api/registros/cliente/${clientB1.id}`);
-        expect(res.status).toBe(200);
-        // UX-69: la ruta ahora responde paginada { data, meta } en vez de un array plano.
-        expect(res.body.data).toHaveLength(0);
-        expect(res.body.meta.total).toBe(0);
+        // UX-99 (P2): guard Client.findOne({_id, tenantId, isActive:true}) -> 404 (antes: lista vacía).
+        expect(res.status).toBe(404);
     });
 
     it('GET /api/dashboard/stats cuenta solo los datos del tenant A', async () => {

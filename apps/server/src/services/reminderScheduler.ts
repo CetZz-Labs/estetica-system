@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { Tenant, ITenant } from '../models/Tenant';
 import { Appointment } from '../models/Appointment';
 import { sendAppointmentReminder } from './mailService';
+import { getInactiveClientIds } from '../utils/activeClients';
 
 const DEFAULT_REMINDER_HOURS_BEFORE = 24;
 
@@ -23,8 +24,10 @@ export const runReminderCheck = async (): Promise<void> => {
         const now = new Date();
         const windowEnd = new Date(now.getTime() + reminderHoursBefore * 60 * 60 * 1000);
 
+        const inactiveIds = await getInactiveClientIds(tenant._id); // UX-99
         const appointments = await Appointment.find({
             tenantId: tenant._id,
+            client: { $nin: inactiveIds },
             isActive: true,
             status: { $in: ['pending', 'confirmed'] },
             reminderSent: false,

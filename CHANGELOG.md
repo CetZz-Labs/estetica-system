@@ -20,6 +20,11 @@ Registro de cambios, deprecations y breaking changes siguiendo [Keep a Changelog
 
 ### Changed
 
+- `[CHANGED]` **UX-102** (backend): confirmación de fechas futuras. `POST /api/turnos/:id/complete`, `POST /api/registros` (modo normal) y `PUT /api/registros/:id` (solo si `serviceDate` cambia) responden `409 { error, code: 'FUTURE_DATE_CONFIRMATION_REQUIRED' }` cuando la fecha es de un día calendario futuro en la tz del tenant y el body no trae `confirmFutureDate: true`; el 409 se responde antes de mutar stock/turno/visita. Un turno de hoy con hora futura no requiere confirmación.
+- `[CHANGED]` **UX-103** (backend): `Client.phone` se valida y normaliza al guardar (`utils/phone.ts`): AR -> `+549` + 10 dígitos; E.164 extranjero válido tal cual; vacío = sin teléfono. `POST`/`PUT /api/clientes` devuelven 400 `Teléfono inválido. Ingresá código de área y número (ej. 11 5555-1234)` si es inválido o ambiguo (en `PUT`, `''`/`null` borran el teléfono). `POST /api/clientes/carga-masiva` crea la fila sin teléfono si es inválido y lo informa (`invalidPhones` + mensaje). La búsqueda de clientes por teléfono también matchea por dígitos. Datos existentes: `scripts/normalize-client-phones.ts` (dry-run por defecto, `--apply`).
+- `[ADDED]` **UX-104** (backend): `GET /api/turnos/primer-hueco?date=YYYY-MM-DD[&duration=min][&professional=id]` (solo lectura, tenant-scoped) devuelve `{ date, time: 'HH:mm' | null }` con el primer horario libre del día según horario de atención y turnos activos.
+
+- `[CHANGED]` **UX-101** (backend): los retoques pendientes se cierran por visita de origen. Al registrar una visita (`POST /api/registros` o completar un turno) toda visita `pending` anterior del mismo cliente+servicio pasa a `completed`, sin comparar `nextTouchupDate` (reemplaza el criterio UX-13). Una visita nace `completed` si no tiene retoque programado o si ya existe una visita posterior del mismo cliente+servicio (carga retroactiva). Helper `utils/touchups.ts`. Limpieza de datos existentes: `scripts/diagnose-ux101-stale-touchups.ts` (dry-run por defecto, `--apply` para aplicar).
 - `[CHANGED]` **UX-94** (backend): `POST /api/registros` y `PUT /api/registros/:id` devuelven 400 si un insumo con `usedExistingUnit: true` trae `remainingLevel` mayor que `currentUnitLevel` del producto; el 400 por stock insuficiente sugiere usar el envase abierto cuando existe.
 - EP-12: `Admin.role` enum cambiado de `ADMIN | MANAGER | SUPERADMIN` → `ADMIN | PROFESSIONAL | RECEPTIONIST` (SRS §6.2). El campo `role` de `GET /api/admin` devuelve ahora únicamente uno de los tres nuevos valores. Los valores `MANAGER` y `SUPERADMIN` nunca se usaron en producción (default siempre fue `ADMIN`).
 - EP-12: `checkAdminAccess` ahora filtra `isActive: true`. Admins desactivados reciben 403 en todas las rutas protegidas.
@@ -46,6 +51,9 @@ Registro de cambios, deprecations y breaking changes siguiendo [Keep a Changelog
 - **EP-17-b**: vista `Notificaciones.tsx` y su ruta/entrada de menú eliminadas (quedaba reducida a un solo campo tras sacar la configuración SMTP). El campo `reminderHoursBefore` se fusionó a la sección "Mi Negocio" (`Negocio.tsx`, EP-10).
 
 ### Fixed
+
+- UX-99 (backend): las clientas dadas de baja (`isActive:false`) dejan de aparecer en listados de visitas y turnos, KPIs del dashboard, reportes REP-1..4, recordatorios (mail y push) y solapamientos de agenda (helper `utils/activeClients.ts`, filtro `client: { $nin: inactiveIds }`, sin cascada ni borrado físico). `GET /api/registros/cliente/:id` y `GET /api/turnos/client/:id` devuelven 404 para clientas inactivas o de otro tenant. Efecto en REP-3: el consumo de productos baja al excluir las visitas de clientas de baja aunque el stock ya se haya descontado. Script de diagnóstico de solo lectura `scripts/diagnose-ux99-100-orphans.ts`.
+- UX-100 (backend): borrar una visita creada desde un turno devuelve el turno completado a `pending` (ya no queda trabado en "completado sin visita") y cancela el turno-retoque auto-creado (heurística: mismo cliente/servicio/fecha, nota automática, aún pendiente). `completeAppointment` ahora persiste `professional` en la visita.
 
 ### Security
 
