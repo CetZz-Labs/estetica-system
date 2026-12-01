@@ -4,6 +4,7 @@ import { Service } from '../models/Service';
 import { Product } from '../models/Product';
 import { Client } from '../models/Client';
 import { Appointment } from '../models/Appointment';
+import { closeSupersededTouchups, resolveInitialTouchupStatus } from '../utils/touchups';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
 import { isBeforeCalendarDay, toLocalDateString } from '../utils/dateUtils';
@@ -130,23 +131,14 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             }
         }
 
-        // ⭐️ 3. LÓGICA DE AUTO-COMPLETADO DE RETOQUES (NUEVO)
-        // Buscamos si el cliente tenía retoques pendientes para este mismo servicio y los cerramos.
-        // UX-13: solo se auto-completan los retoques cuya fecha (nextTouchupDate) ya fue superada
-        // por esta nueva visita (anterior o igual a serviceDate). Un retoque pendiente con fecha
-        // futura respecto a esta visita debe permanecer intacto ('pending').
-        await ServiceRecord.updateMany(
-            {
-                tenantId: tenantId,
-                client: client,
-                service: service,
-                touchupStatus: 'pending',
-                nextTouchupDate: { $lte: new Date(serviceDate) }
-            },
-            {
-                $set: { touchupStatus: 'completed' }
-            }
-        );
+        // 3. Auto-completado de retoques (UX-101): se cierran por visita de origen — toda visita
+        // pendiente del mismo tenant+client+service con serviceDate anterior a esta. Reemplaza
+        // el criterio UX-13 (comparaba nextTouchupDate). Corre antes de crear la nueva.
+        const touchupScope = { tenantId: tenantId!, client, service, serviceDate };
+        await closeSupersededTouchups(touchupScope);
+        // Nace 'completed' si no tiene retoque programado o si ya existe una visita posterior
+        // (carga retroactiva); 'pending' solo cuando representa un retoque futuro vigente.
+        const initialTouchupStatus = await resolveInitialTouchupStatus(touchupScope, finalNextTouchupDate);
 
         // 4. Crear el registro con la nueva estructura de productos
         const newRecord = new ServiceRecord({
@@ -158,7 +150,7 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             notes,
             productsUsed,
             nextTouchupDate: finalNextTouchupDate,
-            touchupStatus: 'pending' // Este nuevo registro nace pendiente para el FUTURO retoque
+            touchupStatus: initialTouchupStatus
         });
 
         const savedRecord = await newRecord.save();

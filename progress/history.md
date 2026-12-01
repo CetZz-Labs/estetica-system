@@ -1893,3 +1893,15 @@
 * **Verificación:** server build / client build Exit 0; client lint 0 errores. Tests server: 135 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-99-100.md`. UX-99/100 → **done**.
 * **Pendiente humano:** probar en navegador (borrar clienta con visita/turno/retoque; borrar visita de un turno completado). Correr el script de diagnóstico contra producción para ver los huérfanos existentes (la reparación de datos requiere confirmación aparte).
 * **Notas:** la heurística del retoque depende del texto exacto de la nota 'Retoque programado automáticamente'. Visitas legacy sin `professional` quedan sin backfill. `createAppointment` sigue sin validar existencia/tenant de `client` (fuera de alcance). REP-3 reporta menos consumo al excluir visitas de clientas de baja (documentado en CHANGELOG).
+
+## 2026-12-01 — UX-101: retoques pendientes se cierran al volver la clienta
+
+* **Origen:** lista de arreglos del PM, ítem #4.
+* **Agente:** Claude (Leader) + explorer + implementer-backend + reviewer (1 ronda). Sin cambios de frontend.
+* **Rama:** `fix/UX-99-100-huerfanos-turno-trabado` (apilada sobre UX-99/100, commit 0444392).
+* **Decisiones del usuario:** cerrar por visita de origen (aunque la fecha programada sea futura); script de limpieza dry-run con `--apply`.
+* **Causa:** el criterio UX-13 comparaba la fecha programada del retoque contra la visita nueva, así que un retoque programado después nunca se cerraba.
+* **Backend:** helper `utils/touchups.ts` (`closeSupersededTouchups`): pending del mismo tenant+client+service con `serviceDate < D` → completed; usado por `createServiceRecord` y `completeAppointment`. La visita nueva nace `completed` si no tiene `nextTouchupDate` o si ya existe una posterior del mismo par. Script `diagnose-ux101-stale-touchups.ts` (dry-run por defecto, `--apply`, idempotente, tenant-scoped). Docs: gov-visit, P6, CHANGELOG.
+* **Verificación:** server build Exit 0. Tests server: 141 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-101.md`. UX-101 → **done**.
+* **Pendiente humano:** correr el script en dry-run contra producción y revisar la lista antes de `--apply` (el 27/10 del caso del PM puede ser un retoque legítimo). Probar registrar una visita en navegador.
+* **Notas:** editar `serviceDate` por PUT no vuelve a cerrar retoques; borrar una visita no reabre retoques cerrados (fuera de alcance). El script no tiene test automatizado.

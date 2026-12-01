@@ -20,6 +20,7 @@ Registro de cambios, deprecations y breaking changes siguiendo [Keep a Changelog
 
 ### Changed
 
+- `[CHANGED]` **UX-101** (backend): los retoques pendientes se cierran por visita de origen. Al registrar una visita (`POST /api/registros` o completar un turno) toda visita `pending` anterior del mismo cliente+servicio pasa a `completed`, sin comparar `nextTouchupDate` (reemplaza el criterio UX-13). Una visita nace `completed` si no tiene retoque programado o si ya existe una visita posterior del mismo cliente+servicio (carga retroactiva). Helper `utils/touchups.ts`. Limpieza de datos existentes: `scripts/diagnose-ux101-stale-touchups.ts` (dry-run por defecto, `--apply` para aplicar).
 - `[CHANGED]` **UX-94** (backend): `POST /api/registros` y `PUT /api/registros/:id` devuelven 400 si un insumo con `usedExistingUnit: true` trae `remainingLevel` mayor que `currentUnitLevel` del producto; el 400 por stock insuficiente sugiere usar el envase abierto cuando existe.
 - EP-12: `Admin.role` enum cambiado de `ADMIN | MANAGER | SUPERADMIN` → `ADMIN | PROFESSIONAL | RECEPTIONIST` (SRS §6.2). El campo `role` de `GET /api/admin` devuelve ahora únicamente uno de los tres nuevos valores. Los valores `MANAGER` y `SUPERADMIN` nunca se usaron en producción (default siempre fue `ADMIN`).
 - EP-12: `checkAdminAccess` ahora filtra `isActive: true`. Admins desactivados reciben 403 en todas las rutas protegidas.

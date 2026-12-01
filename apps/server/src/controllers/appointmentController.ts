@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { Appointment } from '../models/Appointment';
 import { Service } from '../models/Service';
 import { ServiceRecord } from '../models/ServiceRecord';
+import { closeSupersededTouchups, resolveInitialTouchupStatus } from '../utils/touchups';
 import { Product } from '../models/Product';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
@@ -342,20 +343,13 @@ export const completeAppointment = async (req: Request, res: Response) => {
             }
         }
 
-        // Auto-complete previous pending touchups for this client+service
-        // UX-13: solo se auto-completan los retoques cuya fecha (nextTouchupDate) ya fue superada
-        // por esta visita (anterior o igual a serviceDate). Un retoque pendiente con fecha futura
-        // respecto a esta visita debe permanecer intacto ('pending').
-        await ServiceRecord.updateMany(
-            {
-                tenantId: req.tenantId,
-                client: appointment.client,
-                service: effectiveService,
-                touchupStatus: 'pending',
-                nextTouchupDate: { $lte: serviceDate }
-            },
-            { $set: { touchupStatus: 'completed' } }
-        );
+        // UX-101: cierre por visita de origen (helper compartido con POST /api/registros).
+        let initialTouchupStatus: 'pending' | 'completed' = finalNextTouchupDate ? 'pending' : 'completed';
+        if (effectiveService) {
+            const touchupScope = { tenantId: req.tenantId!, client: appointment.client, service: effectiveService, serviceDate };
+            await closeSupersededTouchups(touchupScope);
+            initialTouchupStatus = await resolveInitialTouchupStatus(touchupScope, finalNextTouchupDate);
+        }
 
         // Create service record linked to appointment
         const serviceRecord = new ServiceRecord({
@@ -366,7 +360,7 @@ export const completeAppointment = async (req: Request, res: Response) => {
             notes,
             productsUsed: productsUsed || [],
             nextTouchupDate: finalNextTouchupDate,
-            touchupStatus: finalNextTouchupDate ? 'pending' : 'completed',
+            touchupStatus: initialTouchupStatus,
             appointment: appointment._id,
             professional: effectiveProfessional,
         });

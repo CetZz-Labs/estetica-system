@@ -1848,6 +1848,22 @@
         "El aviso 'turno completado sin visita' deja de mostrarse tras el borrado",
         "Builds/lint exit 0; tests"
       ]
+    },
+    {
+      "id": "UX-101",
+      "name": "Retoques pendientes se cierran al volver la clienta",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Al registrar una visita (createServiceRecord o completeAppointment) se marcan como completed los retoques pendientes de la misma clienta y servicio cuya visita de origen es anterior a la nueva, aunque su fecha programada sea futura. Una visita sin nextTouchupDate nace completed. Script de limpieza dry-run con --apply para los retoques falsos existentes.",
+      "acceptance_criteria": [
+        "Helper único usado por createServiceRecord y completeAppointment: pending del mismo tenant+client+service con serviceDate < D pasan a completed",
+        "No toca otro servicio, otra clienta ni otro tenant",
+        "Visita backdated con visita posterior del mismo par nace completed; visita sin nextTouchupDate nace completed",
+        "Script diagnose-ux101-stale-touchups.ts: dry-run por defecto, --apply para completar, idempotente",
+        "Docs gov-visit y patterns P6 actualizadas",
+        "Builds exit 0; tests (caso del reporte 2/10 + 15/10, otro servicio, otro tenant, backdated, completeAppointment)"
+      ]
     }
   ]
 }

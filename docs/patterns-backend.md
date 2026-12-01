@@ -270,8 +270,8 @@ export const createBulkProducts = async (req: Request, res: Response) => {
 1. Validar que `client`, `service` y cada `product` del body pertenecen al tenant del request (anti-IDOR cruzado).
 2. Calcular `nextTouchupDate = serviceDate + service.defaultTouchupDays` (si `> 0` y no se provee manualmente).
 3. Descontar stock de cada insumo (validando suficiente — ver P4).
-4. Auto-completar el retoque anterior del mismo `tenantId + client + service` con `touchupStatus: 'pending'`.
-5. Crear el servicerecord nuevo con `touchupStatus: 'pending'`.
+4. Cerrar por visita de origen (UX-101) con `closeSupersededTouchups` de `utils/touchups.ts`: pending del mismo `tenantId + client + service` con `serviceDate` anterior a la nueva → `completed` (sin mirar `nextTouchupDate`).
+5. Crear el servicerecord nuevo con `resolveInitialTouchupStatus`: `pending` solo si tiene `nextTouchupDate` y no hay visita posterior del mismo par; si no, `completed`.
 
 ```typescript
 // controllers/serviceRecordController.ts
@@ -308,13 +308,12 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             await product.save();
         }
 
-        // 4. Auto-completar retoque anterior del mismo cliente+servicio
-        await ServiceRecord.updateMany(
-            { tenantId: req.tenantId, client, service, touchupStatus: 'pending' },
-            { $set: { touchupStatus: 'completed' } },
-        );
+        // 4. Cerrar por visita de origen (helper compartido con completeAppointment)
+        const scope = { tenantId: req.tenantId!, client, service, serviceDate };
+        await closeSupersededTouchups(scope);
+        const touchupStatus = await resolveInitialTouchupStatus(scope, touchupDate);
 
-        // 5. Crear el nuevo registro (nace pending)
+        // 5. Crear el nuevo registro
         const record = await ServiceRecord.create({
             tenantId: req.tenantId,
             client,
@@ -323,7 +322,7 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             notes,
             productsUsed,
             nextTouchupDate: touchupDate,
-            touchupStatus: 'pending',
+            touchupStatus,
         });
 
         return res.status(201).json(record);
