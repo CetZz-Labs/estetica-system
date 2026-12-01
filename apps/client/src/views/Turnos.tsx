@@ -32,7 +32,7 @@ import AppointmentDetail, { AppointmentDetailFooter } from '../components/Appoin
 import { getStatusPalette, getStatusIcon, getRenderStatus } from '../utils/appointmentStatus';
 import { getAvailableSlots, getLocalDayRangeISO } from '../utils/timeSlots';
 import { getContrastTextColor } from '../utils/contrastColor';
-import { formatTime, getTodayDateString } from '../utils/dates';
+import { formatTime, getTodayDateString, toLocalDateString } from '../utils/dates';
 
 const selectStyles: StylesConfig<{ value: string; label: string; }, false> = {
     control: (base, state) => ({
@@ -317,7 +317,7 @@ export default function Turnos() {
         setPrefillClient(appointment.client._id);
         setPrefillService(appointment.service?._id);
         setPrefillProfessional(appointment.professional?._id);
-        setPrefillServiceDate(new Date(appointment.startTime).toISOString().split('T')[0]);
+        setPrefillServiceDate(toLocalDateString(appointment.startTime));
         setIsDetailModalOpen(false);
         setIsRegistroModalOpen(true);
     };

@@ -9,7 +9,7 @@ import { getPendingRegistration, cancelAppointment, getUpcomingAppointments } fr
 import { getProductsPage } from '../api/productApi';
 import type { ServiceRecord, Appointment, Product, Paginated } from '../types';
 import type { DashboardStats } from '../api/serviceRecordApi';
-import { formatDate, getTimelineStatus, formatDateTime } from '../utils/dates';
+import { formatDate, getTimelineStatus, formatDateTime, toLocalDateString } from '../utils/dates';
 import { handleApiError } from '../api/errorHandler';
 import { useTopbar } from '../layouts/TopbarContext';
 import RegistroModal from '../components/RegistroModal';
@@ -252,7 +252,7 @@ export default function Dashboard() {
         setPrefillClient(appt.client._id);
         setPrefillService(appt.service?._id);
         setPrefillProfessional(appt.professional?._id);
-        setPrefillServiceDate(new Date(appt.startTime).toISOString().split('T')[0]);
+        setPrefillServiceDate(toLocalDateString(appt.startTime));
         setIsRegistroModalOpen(true);
     };
 

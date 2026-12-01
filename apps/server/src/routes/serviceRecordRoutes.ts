@@ -84,6 +84,7 @@ router.post(
         body('nextTouchupDate').optional({ checkFalsy: true }).isISO8601().withMessage('La fecha del próximo retoque no es válida').toDate(),
         body('touchupStatus').optional().isIn(['pending', 'completed', 'canceled']).withMessage('Estado de retoque no válido'),
         body('isBackfill').optional().isBoolean().withMessage('isBackfill debe ser booleano'),
+        body('confirmFutureDate').optional().isBoolean().withMessage('confirmFutureDate debe ser booleano'),
         validateRequest
     ],
     createServiceRecord
@@ -111,6 +112,7 @@ router.put(
 
         body('nextTouchupDate').optional({ checkFalsy: true }).isISO8601().withMessage('La fecha del próximo retoque no es válida').toDate(),
         body('touchupStatus').optional().isIn(['pending', 'completed', 'cancelled']).withMessage('Estado de retoque no válido'),
+        body('confirmFutureDate').optional().isBoolean().withMessage('confirmFutureDate debe ser booleano'),
         validateRequest
     ],
     updateServiceRecord

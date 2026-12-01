@@ -2,9 +2,10 @@ import { useState, type ChangeEvent } from 'react';
 import * as XLSX from 'xlsx';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FiUploadCloud, FiFileText, FiCheckCircle, FiDownload } from 'react-icons/fi';
+import { FiUploadCloud, FiFileText, FiCheckCircle, FiDownload, FiAlertCircle } from 'react-icons/fi';
 import { createBulkClients, type BulkClientData } from '../api/clientApi';
 import { handleApiError } from '../api/errorHandler';
+import { isValidPhone } from '../utils/phone';
 import Modal from './ui/Modal';
 
 interface Props {
@@ -53,9 +54,14 @@ export default function CargaMasivaClientesModal({ isOpen, onClose }: Props) {
     const { mutate, isPending } = useMutation({
         mutationFn: (data: BulkClientData[]) => createBulkClients(data),
         onSuccess: (data) => {
-            toast.success(data.message, {
-                style: { background: '#EEF0E6', color: '#71774F', borderColor: '#8C9178' }
-            });
+            if (data.invalidPhones && data.invalidPhones > 0) {
+                // El backend crea las filas con teléfono inválido sin teléfono; el message ya lo informa.
+                toast.warning(data.message, { icon: <FiAlertCircle aria-hidden />, duration: 8000 });
+            } else {
+                toast.success(data.message, {
+                    style: { background: '#EEF0E6', color: '#71774F', borderColor: '#8C9178' }
+                });
+            }
             queryClient.invalidateQueries({ queryKey: ['clients'] });
             handleClose();
         },
@@ -247,7 +253,18 @@ export default function CargaMasivaClientesModal({ isOpen, onClose }: Props) {
                                 {previewData.slice(0, 10).map((c, i) => (
                                     <tr key={i}>
                                         <td className="p-3 font-medium text-text">{c.firstName} {c.lastName}</td>
-                                        <td className="p-3 text-text-2">{c.phone || <span className="italic text-muted">—</span>}</td>
+                                        <td className="p-3 text-text-2">
+                                            {c.phone ? (
+                                                <>
+                                                    {c.phone}
+                                                    {!isValidPhone(c.phone) && (
+                                                        <span className="ml-2 inline-flex items-center gap-1 text-alert-text font-medium">
+                                                            <FiAlertCircle aria-hidden /> Inválido: se cargará sin teléfono
+                                                        </span>
+                                                    )}
+                                                </>
+                                            ) : <span className="italic text-muted">—</span>}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>

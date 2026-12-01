@@ -11,6 +11,8 @@ export interface ServiceRecordPayload {
     productsUsed: { product: string; quantity: number; remainingLevel?: number; usedExistingUnit?: boolean }[];
     /** Exime la validación de serviceDate >= hoy, y exige que serviceDate sea estrictamente pasada (UX-69). */
     isBackfill?: boolean;
+    /** UX-102: reintento tras el 409 FUTURE_DATE_CONFIRMATION_REQUIRED (fecha de visita futura confirmada). */
+    confirmFutureDate?: boolean;
 }
 
 export interface DashboardStats {
@@ -76,7 +78,7 @@ export const getRecentRecords = async (): Promise<ServiceRecord[]> => {
 /** PUT /api/registros/:id — Actualiza un registro (ej: marcar retoque completado) */
 export const updateServiceRecord = async (
     id: string,
-    data: Partial<ServiceRecord>
+    data: Partial<ServiceRecord> & { confirmFutureDate?: boolean }
 ): Promise<ServiceRecord> => {
     const response = await api.put(`/registros/${id}`, data);
     return response.data;

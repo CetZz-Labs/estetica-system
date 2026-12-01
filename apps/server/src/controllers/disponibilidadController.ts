@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { Tenant, IDaySchedule } from '../models/Tenant';
 
-const DEFAULT_SCHEDULE: IDaySchedule[] = [
+export const DEFAULT_SCHEDULE: IDaySchedule[] = [
     { day: 0, isOpen: false, openTime: '09:00', closeTime: '18:00' },
     { day: 1, isOpen: true,  openTime: '09:00', closeTime: '18:00' },
     { day: 2, isOpen: true,  openTime: '09:00', closeTime: '18:00' },

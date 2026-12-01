@@ -1905,3 +1905,17 @@
 * **Verificación:** server build Exit 0. Tests server: 141 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-101.md`. UX-101 → **done**.
 * **Pendiente humano:** correr el script en dry-run contra producción y revisar la lista antes de `--apply` (el 27/10 del caso del PM puede ser un retoque legítimo). Probar registrar una visita en navegador.
 * **Notas:** editar `serviceDate` por PUT no vuelve a cerrar retoques; borrar una visita no reabre retoques cerrados (fuera de alcance). El script no tiene test automatizado.
+
+## 2026-12-01 — UX-102 / UX-103 / UX-104: confirmación de fecha futura, teléfono E.164 y retoque autocompletado
+
+* **Origen:** lista de arreglos del PM, ítems #6, #7 y #8.
+* **Agente:** Claude (Leader) + explorer + implementer-backend + implementer-frontend (secuencial: el frontend depende de los contratos del backend, más una ronda de corrección) + reviewer (2 rondas).
+* **Rama:** `fix/UX-99-100-huerfanos-turno-trabado` (apilada sobre UX-99/100 y UX-101).
+* **Decisiones del usuario:** fechas futuras → pedir confirmación (no bloqueo duro); teléfono → AR a `+549...`, extranjero E.164 aceptado, carga masiva crea la fila sin teléfono; retoque → hora = primer hueco libre (fallback 09:00).
+* **UX-102:** 409 `FUTURE_DATE_CONFIRMATION_REQUIRED` en `POST /turnos/:id/complete`, `POST /registros` (modo normal) y `PUT /registros/:id` (si la fecha pasa a futuro), antes de mutar; procede con `confirmFutureDate:true`; hoy con hora futura no pide confirmación (día calendario del tenant). Frontend: `FutureDateConfirmModal` sobre el `<Modal>` compartido y fecha por defecto local (antes UTC).
+* **UX-103:** `utils/phone.ts` (`normalizeArPhone`, espejo en el cliente), validators en POST/PUT/carga masiva (`invalidPhones`), error inline en `ClienteModal`, búsqueda por teléfono por dígitos, script `normalize-client-phones.ts` (dry-run por defecto, `--apply`).
+* **UX-104:** endpoint `GET /api/turnos/primer-hueco` (tenant-scoped, grilla de 30 min, excluye clientas de baja) y autocompletado del retoque en `RegistroModal` con marca de "tocado por el usuario", `AbortController` y `suggestNonce`.
+* **Hallazgos del reviewer (ronda 1, corregidos):** el modal de confirmación quedaba tapado por el principal (ambos `fixed z-50` sin portal) y el reset de apertura borraba el autocompletado del retoque.
+* **Verificación:** server build / client build / client lint Exit 0 (4 warnings preexistentes). Tests server: 206 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts` (también con `TZ=UTC`). Reviewer **VERDE** (ronda 2) → `progress/reviews/review_UX-102-104.md`. UX-102/103/104 → **done**.
+* **Pendiente humano:** smoke en navegador (el cliente no tiene runner): completar turno futuro (modal visible y clickeable), registrar visita con retoque autocompletado y reabrir, alta de clienta con teléfono inválido, carga masiva con teléfono inválido. Correr `normalize-client-phones.ts` en dry-run antes de `--apply`.
+* **Notas:** el orden de efectos de `RegistroModal` se validó solo por lectura. Deuda: el validator `*.phone isString` de la carga masiva rechaza el lote si Excel manda el teléfono como número. `0054 11 ...` se rechaza. Propuestas de patrón sin promover: 409 de confirmación, tolerancia por fila en carga masiva, `zonedTimeToUtc`.

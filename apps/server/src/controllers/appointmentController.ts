@@ -8,8 +8,10 @@ import { Product } from '../models/Product';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
 import { Client } from '../models/Client';
-import { isBeforeCalendarDay } from '../utils/dateUtils';
+import { isBeforeCalendarDay, toLocalDateString, zonedTimeToUtc } from '../utils/dateUtils';
+import { isFutureDateConfirmed, respondFutureDateConfirmation } from '../utils/futureDate';
 import { getInactiveClientIds } from '../utils/activeClients';
+import { DEFAULT_SCHEDULE } from './disponibilidadController';
 
 async function checkBusinessHours(tenantId: string, startDate: Date, endDate: Date): Promise<string | null> {
     const tenant = await Tenant.findById(tenantId);
@@ -288,7 +290,7 @@ export const updateAppointment = async (req: Request, res: Response) => {
 export const completeAppointment = async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
-        const { service: bodyService, professional: bodyProfessional, notes, productsUsed, nextTouchupDate } = req.body;
+        const { service: bodyService, professional: bodyProfessional, notes, productsUsed, nextTouchupDate, confirmFutureDate } = req.body;
 
         const appointment = await Appointment.findOne({ _id: id, tenantId: req.tenantId, isActive: true });
         if (!appointment) {
@@ -307,6 +309,16 @@ export const completeAppointment = async (req: Request, res: Response) => {
 
         const serviceDate = appointment.startTime;
 
+        // Resolución única del tenant/tz (guard UX-102 + guard UX-27 de nextTouchupDate).
+        const tenant = await Tenant.findById(req.tenantId);
+        const tz = tenant?.timezone || 'America/Argentina/Buenos_Aires';
+
+        // UX-102: un turno de día calendario futuro (tz del tenant) requiere confirmación explícita.
+        // Un turno de HOY con hora posterior NO la requiere. Antes de mutar stock/turno.
+        if (isBeforeCalendarDay(new Date(), serviceDate, tz) && !isFutureDateConfirmed(confirmFutureDate)) {
+            return respondFutureDateConfirmation(res);
+        }
+
         // Buscamos el servicio para conocer defaultTouchupDays y duration.
         const serviceDoc = effectiveService
             ? await Service.findOne({ _id: effectiveService, tenantId: req.tenantId })
@@ -319,8 +331,6 @@ export const completeAppointment = async (req: Request, res: Response) => {
         // haya pasado. El "hoy" se calcula en la zona horaria del tenant (no la del proceso
         // servidor), mismo patrón que `checkBusinessHours`.
         if (finalNextTouchupDate) {
-            const tenant = await Tenant.findById(req.tenantId);
-            const tz = tenant?.timezone || 'America/Argentina/Buenos_Aires';
             if (isBeforeCalendarDay(new Date(finalNextTouchupDate), new Date(), tz)) {
                 return res.status(400).json({ error: 'La fecha de próximo retoque no puede ser anterior al día de hoy' });
             }
@@ -505,5 +515,66 @@ export const getUpcomingAppointments = async (req: Request, res: Response) => {
     } catch (error) {
         console.error('Error al obtener próximos turnos:', error);
         return res.status(500).json({ error: 'Error interno del servidor' });
+    }
+};
+
+// UX-104: GET /api/turnos/primer-hueco?date=YYYY-MM-DD[&duration=min][&professional=id]
+// Solo lectura. Primer horario libre del día (tz del tenant) según horario de atención,
+// fechas bloqueadas y turnos activos pending/confirmed (excluye clientas de baja, UX-99).
+// Grilla de 30 min; el turno debe terminar antes del cierre; hoy no sugiere horas ya pasadas.
+// Con `professional` solo choca con los turnos de esa profesional; sin él, con cualquiera.
+const SLOT_STEP_MIN = 30;
+
+export const getFirstFreeSlot = async (req: Request, res: Response) => {
+    try {
+        const date = String(req.query.date);
+        const duration = req.query.duration ? Number(req.query.duration) : 60;
+        const professional = req.query.professional ? String(req.query.professional) : undefined;
+
+        const tenant = await Tenant.findById(req.tenantId);
+        const tz = tenant?.timezone || 'America/Argentina/Buenos_Aires';
+        const schedule: any[] = tenant?.businessHours?.schedule?.length === 7
+            ? (tenant.businessHours.schedule as any[])
+            : DEFAULT_SCHEDULE;
+
+        const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
+        const daySchedule = schedule.find((d: any) => d.day === dayOfWeek);
+        const isBlocked = (tenant?.businessHours?.blockedDates as any[] | undefined)?.some((bd: any) => bd.date === date);
+        if (!daySchedule || !daySchedule.isOpen || isBlocked) {
+            return res.status(200).json({ date, time: null });
+        }
+
+        const [openHH, openMM] = daySchedule.openTime.split(':').map(Number);
+        const [closeHH, closeMM] = daySchedule.closeTime.split(':').map(Number);
+        const openMin = openHH * 60 + openMM;
+        const closeMin = closeHH * 60 + closeMM;
+
+        const dayStart = zonedTimeToUtc(date, '00:00', tz);
+        const dayEnd = new Date(zonedTimeToUtc(date, '23:59', tz).getTime() + 60000);
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
+        const busy = await Appointment.find({
+            tenantId: req.tenantId,
+            client: { $nin: inactiveIds },
+            isActive: true,
+            status: { $in: ['pending', 'confirmed'] },
+            startTime: { $lt: dayEnd },
+            endTime: { $gt: dayStart },
+            ...(professional ? { professional } : {})
+        }).select('startTime endTime');
+
+        const now = Date.now();
+        const isToday = toLocalDateString(new Date(), tz) === date;
+        for (let m = openMin; m + duration <= closeMin; m += SLOT_STEP_MIN) {
+            const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+            const start = zonedTimeToUtc(date, hhmm, tz);
+            const end = new Date(start.getTime() + duration * 60000);
+            if (isToday && start.getTime() <= now) continue;
+            const overlaps = busy.some(a => a.startTime < end && a.endTime > start);
+            if (!overlaps) return res.status(200).json({ date, time: hhmm });
+        }
+        return res.status(200).json({ date, time: null });
+    } catch (error) {
+        console.error('Error al calcular el primer hueco libre:', error);
+        return res.status(500).json({ error: 'Error interno del servidor al calcular el primer hueco' });
     }
 };

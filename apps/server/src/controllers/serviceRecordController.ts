@@ -7,13 +7,14 @@ import { Appointment } from '../models/Appointment';
 import { closeSupersededTouchups, resolveInitialTouchupStatus } from '../utils/touchups';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
-import { isBeforeCalendarDay, toLocalDateString } from '../utils/dateUtils';
+import { isBeforeCalendarDay, toLocalDateString, calendarDayOf } from '../utils/dateUtils';
+import { isFutureDateConfirmed, respondFutureDateConfirmation } from '../utils/futureDate';
 import { getInactiveClientIds } from '../utils/activeClients';
 
 // 1. Create (POST /api/registros)
 export const createServiceRecord = async (req: Request, res: Response) => {
     try {
-        const { client, service, professional, serviceDate, notes, productsUsed, nextTouchupDate, isBackfill } = req.body;
+        const { client, service, professional, serviceDate, notes, productsUsed, nextTouchupDate, isBackfill, confirmFutureDate } = req.body;
         const tenantId = req.tenantId;
 
         // 0. VALIDACIÓN MULTI-TENANT: el cliente del body debe pertenecer al tenant autenticado
@@ -81,6 +82,12 @@ export const createServiceRecord = async (req: Request, res: Response) => {
             if (isBeforeCalendarDay(new Date(finalNextTouchupDate), new Date(), tz)) {
                 return res.status(400).json({ error: 'La fecha de próximo retoque no puede ser anterior al día de hoy' });
             }
+        }
+
+        // UX-102: el modo normal permite fecha futura (UX-69) pero exige confirmación explícita.
+        // 409 antes de tocar stock/retoques. El modo backfill ya exige fecha pasada.
+        if (!backfillFlag && serviceDateStr > todayLocalStr && !isFutureDateConfirmed(confirmFutureDate)) {
+            return respondFutureDateConfirmation(res);
         }
 
         // 2. LÓGICA DE DESCUENTO DE STOCK (solo productos del tenant)
@@ -316,17 +323,30 @@ export const updateServiceRecord = async (req: Request, res: Response) => {
         // Whitelist explícita de campos editables (anti mass-assignment).
         // tenantId, client y service NO son editables vía PUT.
         // productsUsed SÍ es editable (UX-67) vía reconciliación de stock por delta (ver abajo).
-        const { serviceDate, notes, nextTouchupDate, touchupStatus, productsUsed } = req.body;
+        const { serviceDate, notes, nextTouchupDate, touchupStatus, productsUsed, confirmFutureDate } = req.body;
+
+        // Resolución única del tenant/tz (guards UX-27 y UX-102), solo si algún guard aplica.
+        const needsTz = (nextTouchupDate !== undefined && nextTouchupDate !== null) || serviceDate !== undefined;
+        const tenant = needsTz ? await Tenant.findById(req.tenantId) : null;
+        const tz = tenant?.timezone || 'America/Argentina/Buenos_Aires';
 
         // UX-27: nextTouchupDate no puede ser una fecha ya pasada. Se compara contra el día
         // calendario actual (no el instante exacto): si cae hoy, es válido aunque la hora ya
         // haya pasado. El "hoy" se calcula en la zona horaria del tenant (no la del proceso
         // servidor), mismo patrón que `checkBusinessHours` en appointmentController.ts.
         if (nextTouchupDate !== undefined && nextTouchupDate !== null) {
-            const tenant = await Tenant.findById(req.tenantId);
-            const tz = tenant?.timezone || 'America/Argentina/Buenos_Aires';
             if (isBeforeCalendarDay(new Date(nextTouchupDate), new Date(), tz)) {
                 return res.status(400).json({ error: 'La fecha de próximo retoque no puede ser anterior al día de hoy' });
+            }
+        }
+
+        // UX-102: solo si serviceDate CAMBIA a un día calendario futuro (tz del tenant) se exige
+        // confirmación; reenviar la misma fecha futura ya confirmada no la repite. Antes de mutar stock.
+        if (serviceDate !== undefined && !isFutureDateConfirmed(confirmFutureDate)) {
+            const newDay = calendarDayOf(serviceDate, tz);
+            const currentDay = existingRecord.serviceDate.toISOString().slice(0, 10);
+            if (newDay > toLocalDateString(new Date(), tz) && newDay !== currentDay) {
+                return respondFutureDateConfirmation(res);
             }
         }
 

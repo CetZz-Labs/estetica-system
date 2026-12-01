@@ -7,6 +7,7 @@ import { FiAlertCircle } from "react-icons/fi";
 import { createClient, updateClient, type ClientFormData } from "../api/clientApi";
 import { handleApiError } from "../api/errorHandler";
 import type { Client } from "../types";
+import { isValidPhone, PHONE_ERROR_MESSAGE } from "../utils/phone";
 import Modal from "./ui/Modal";
 
 interface Props {
@@ -121,9 +122,15 @@ export default function ClienteModal({ isOpen, onClose, clientToEdit }: Props) {
                     <label className="text-[11.5px] font-semibold tracking-wide text-muted uppercase">Teléfono</label>
                     <input
                         type="tel"
-                        className="w-full px-3.5 py-2.5 bg-bg border border-border rounded-ctrl text-sm text-text focus:outline-none focus:border-accent-rose transition-colors"
-                        {...register('phone')}
+                        placeholder="11 5555-1234"
+                        className={`w-full px-3.5 py-2.5 bg-bg border rounded-ctrl text-sm text-text focus:outline-none focus:border-accent-rose transition-colors ${errors.phone ? 'border-alert-text' : 'border-border'}`}
+                        {...register('phone', { validate: (value) => isValidPhone(value) || PHONE_ERROR_MESSAGE })}
                     />
+                    {errors.phone && (
+                        <span className="flex items-center gap-1 text-xs text-alert-text mt-1 font-medium">
+                            <FiAlertCircle /> {errors.phone.message}
+                        </span>
+                    )}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
