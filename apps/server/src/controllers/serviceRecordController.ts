@@ -7,6 +7,7 @@ import { Appointment } from '../models/Appointment';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
 import { isBeforeCalendarDay, toLocalDateString } from '../utils/dateUtils';
+import { getInactiveClientIds } from '../utils/activeClients';
 
 // 1. Create (POST /api/registros)
 export const createServiceRecord = async (req: Request, res: Response) => {
@@ -203,8 +204,10 @@ export const getServiceRecords = async (req: Request, res: Response) => {
         const { clientId, serviceId, professionalId, dateFrom, dateTo } = req.query;
 
         // Filtro SIEMPRE scopeado por tenant. Filtros combinados server-side.
+        // UX-99: excluir visitas de clientas dadas de baja (también si se filtra por clientId).
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
         const filter: Record<string, unknown> = { tenantId: req.tenantId };
-        if (clientId) filter.client = clientId;
+        filter.client = clientId ? { $eq: clientId, $nin: inactiveIds } : { $nin: inactiveIds };
         if (serviceId) filter.service = serviceId;
         if (professionalId) filter.professional = professionalId;
         if (dateFrom || dateTo) {
@@ -244,6 +247,12 @@ export const getClientRecords = async (req: Request, res: Response) => {
         const limit = Math.min(100, Math.max(1, Number(req.query.limit) || PAGE_SIZE));
         const { dateFrom, dateTo } = req.query;
 
+        // UX-99 (P2): la clienta debe existir en el tenant y estar activa; si no, 404.
+        const activeClient = await Client.findOne({ _id: clientId, tenantId: req.tenantId, isActive: true });
+        if (!activeClient) {
+            return res.status(404).json({ error: 'Cliente no encontrado' });
+        }
+
         const filter: Record<string, unknown> = { tenantId: req.tenantId, client: clientId };
         if (dateFrom || dateTo) {
             const serviceDateFilter: Record<string, Date> = {};
@@ -277,8 +286,11 @@ export const getClientRecords = async (req: Request, res: Response) => {
 export const getUpcomingTouchups = async (req: Request, res: Response) => {
     try {
         // Buscamos los que están pendientes. También nos aseguramos de que tengan una fecha programada.
+        // UX-99: excluir clientas de baja ANTES del limit.
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
         const records = await ServiceRecord.find({
             tenantId: req.tenantId,
+            client: { $nin: inactiveIds },
             touchupStatus: 'pending',
             nextTouchupDate: { $ne: null }
         })
@@ -505,6 +517,31 @@ export const deleteServiceRecord = async (req: Request, res: Response) => {
             return res.status(404).json({ error: 'Registro no encontrado' });
         }
 
+        // UX-100: si la visita venía de un turno completado, el turno vuelve a 'pending'
+        // para no quedar trabado en "completado sin visita".
+        if (deletedRecord.appointment) {
+            await Appointment.updateOne(
+                { _id: deletedRecord.appointment, tenantId: req.tenantId, status: 'completed' },
+                { $set: { status: 'pending' } }
+            );
+        }
+
+        // UX-100: cancelar el turno-retoque auto-creado por esta visita (heurística sin vínculo:
+        // mismo tenant/clienta/servicio/fecha de retoque, nota automática y aún pendiente).
+        if (deletedRecord.nextTouchupDate) {
+            await Appointment.updateMany(
+                {
+                    tenantId: req.tenantId,
+                    client: deletedRecord.client,
+                    service: deletedRecord.service,
+                    startTime: deletedRecord.nextTouchupDate,
+                    notes: 'Retoque programado automáticamente',
+                    status: 'pending',
+                },
+                { $set: { status: 'cancelled', cancelReason: 'Visita de origen eliminada' } }
+            );
+        }
+
         return res.status(200).json({
             message: 'Registro eliminado físicamente de forma exitosa',
             record: deletedRecord
@@ -519,7 +556,8 @@ export const deleteServiceRecord = async (req: Request, res: Response) => {
 export const getRecentRecords = async (req: Request, res: Response) => {
     try {
         // Traemos los últimos 10 servicios registrados del tenant, sin importar el estado del retoque
-        const records = await ServiceRecord.find({ tenantId: req.tenantId })
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
+        const records = await ServiceRecord.find({ tenantId: req.tenantId, client: { $nin: inactiveIds } })
             .populate('client', 'firstName lastName')
             .populate('service', 'name')
             .sort({ createdAt: -1 }) // Los creados más recientemente primero

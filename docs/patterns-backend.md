@@ -628,3 +628,18 @@ Referencia: `utils/reportRange.ts`, `controllers/reportController.ts`.
 ---
 
 > **Cómo extender este catálogo:** cuando una feature cerrada produzca un patrón, gotcha o workaround genuinamente nuevo y reutilizable (no cubierto aquí ni en `architecture.md`/`conventions.md`), el `leader` lo promueve a este archivo durante el cierre de sesión. No duplicar patrones que solo reafirman una convención ya documentada.
+
+---
+
+## P19 — Excluir registros de una entidad dada de baja (soft delete) sin `$lookup` (UX-99)
+
+**Cuándo:** listados, conteos, reportes o schedulers de entidades que referencian a otra con soft delete (ej. visitas/turnos de una clienta `isActive:false`).
+
+**Patrón:** helper `utils/activeClients.ts` → `getInactiveClientIds(tenantId)` (`Client.find({tenantId,isActive:false}).distinct('_id')`, indexado por `{tenantId,isActive,lastName}`) y filtro `client: { $nin: ids }` en `find`/`countDocuments`/`$match` de aggregates (tenantId como ObjectId, ver P18).
+
+**Reglas:**
+- Aplicar el filtro **antes** de `limit()` en widgets top-N.
+- No usar `$lookup` (rompe `skip/limit` + `countDocuments` de P1) ni exigir que exista el doc referenciado.
+- Con filtro por id puntual + exclusión: `{ $eq: id, $nin: ids }` en el mismo campo.
+- Rutas por entidad (`/cliente/:id`): guard P2 con `isActive:true` → 404.
+- Schedulers: llamar al helper una vez por tenant.

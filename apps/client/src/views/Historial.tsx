@@ -75,6 +75,11 @@ export default function Historial() {
             queryClient.invalidateQueries({ queryKey: ['service-records'] });
             queryClient.invalidateQueries({ queryKey: ['client-history'] });
             queryClient.invalidateQueries({ queryKey: ['products'] });
+            queryClient.invalidateQueries({ queryKey: ['pending-registration'] });
+            queryClient.invalidateQueries({ queryKey: ['appointments'] });
+            queryClient.invalidateQueries({ queryKey: ['upcoming-touchups'] });
+            queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             setConfirmDelete(null);
         },
         onError: (error) => handleApiError(error, 'No se puede eliminar el registro de visita'),

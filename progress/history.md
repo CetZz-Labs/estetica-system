@@ -1880,3 +1880,16 @@
 * **Verificación:** server build / client build / client lint Exit 0. Tests server: 115 pass, solo los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-98.md`. UX-98 → **done**.
 * **Pendiente humano:** probar en navegador con un cliente que cumpla años hoy (envío por WhatsApp, marca de enviado) y la push de las 08:00.
 * **Notas del reviewer (no bloqueantes):** el error de cumpleaños dispara toast + bloque inline, lo que roza `frontend.md` §5 (contradice §3; mismo patrón que los turnos): conviene aclarar la regla. `today` se calcula una vez al montar con la fecha del navegador: si la vista queda abierta pasada la medianoche la query y la marca pueden quedar vencidas.
+
+## 2026-12-01 — UX-99 / UX-100: clientas dadas de baja sin huérfanos visibles y turno completado sin visita
+
+* **Origen:** lista de arreglos del PM (análisis de shear.com.ar), ítems #3 y #5.
+* **Agente:** Claude (Leader) + explorer + implementer-backend + implementer-frontend (paralelo) + reviewer (1 ronda).
+* **Rama:** `fix/UX-99-100-huerfanos-turno-trabado` (desde `development`). Sin commitear al cierre.
+* **Decisiones del usuario:** filtrar por `Client.isActive` (sin cascada física); al borrar una visita el turno-retoque auto-creado se cancela por heurística.
+* **UX-99:** helper `utils/activeClients.ts` + `client: {$nin}` en dashboard, historial, turnos, retoques, reportes, schedulers de mail/push y solapamientos; rutas por clienta inactiva → 404. Script de diagnóstico solo lectura `scripts/diagnose-ux99-100-orphans.ts`. Patrón promovido a `patterns-backend.md § P19`.
+* **UX-100:** `deleteServiceRecord` devuelve el turno `completed` → `pending` y cancela el turno-retoque (con `cancelReason`). Bugfix incluido: `completeAppointment` ahora guarda `professional` en la visita (causa del "Sin asignar").
+* **Frontend:** solo invalidaciones de caché en el borrado de visita y de clienta.
+* **Verificación:** server build / client build Exit 0; client lint 0 errores. Tests server: 135 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-99-100.md`. UX-99/100 → **done**.
+* **Pendiente humano:** probar en navegador (borrar clienta con visita/turno/retoque; borrar visita de un turno completado). Correr el script de diagnóstico contra producción para ver los huérfanos existentes (la reparación de datos requiere confirmación aparte).
+* **Notas:** la heurística del retoque depende del texto exacto de la nota 'Retoque programado automáticamente'. Visitas legacy sin `professional` quedan sin backfill. `createAppointment` sigue sin validar existencia/tenant de `client` (fuera de alcance). REP-3 reporta menos consumo al excluir visitas de clientas de baja (documentado en CHANGELOG).

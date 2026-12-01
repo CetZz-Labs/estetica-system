@@ -6,13 +6,16 @@ import { Professional } from '../models/Professional';
 import { Admin } from '../models/Admin';
 import { Tenant } from '../models/Tenant';
 import { Appointment } from '../models/Appointment';
+import { getInactiveClientIds } from '../utils/activeClients';
 
 // Busca los turnos futuros pendientes/confirmados de una profesional dentro del tenant.
 // Reutilizada por deleteProfessional y updateProfessional para mantener el mismo guard
 // en ambos caminos de baja (DELETE explícito y PUT con isActive: false).
 const findFutureAppointments = async (tenantId: Types.ObjectId | undefined, professionalId: string) => {
+    const inactiveIds = await getInactiveClientIds(tenantId); // UX-99
     const futureAppointments = await Appointment.find({
         tenantId,
+        client: { $nin: inactiveIds },
         professional: professionalId,
         isActive: true,
         status: { $in: ['pending', 'confirmed'] },

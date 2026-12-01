@@ -1820,6 +1820,34 @@
         "buildPushBody suma 'Cumpleaños hoy:' y el scheduler envía aunque solo haya cumpleaños",
         "Builds/lint exit 0; tests (incl. 29-feb y aislamiento por tenant)"
       ]
+    },
+    {
+      "id": "UX-99",
+      "name": "Clienta dada de baja no deja datos huérfanos visibles",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Al dar de baja (soft delete, isActive:false) a una clienta, sus visitas, turnos y retoques siguen apareciendo en Historial, Inicio y /dashboard/stats (y la visita queda 'Sin asignar'). Se filtran por isActive de la clienta en todas las consultas (sin borrado en cascada) y se provee un script de limpieza/diagnóstico de huérfanos ya existentes.",
+      "acceptance_criteria": [
+        "Historial de visitas, turnos (agenda/Inicio), retoques y recordatorios no muestran registros de clientas con isActive:false",
+        "GET /dashboard/stats y reportes no cuentan clientas inactivas ni sus registros",
+        "Todo filtrado por tenantId; sin borrado físico",
+        "Script/documentación para identificar los huérfanos existentes (sin destruir datos)",
+        "Builds/lint exit 0; tests (incl. aislamiento por tenant)"
+      ]
+    },
+    {
+      "id": "UX-100",
+      "name": "Turno completado sin visita no queda trabado",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Al borrar una visita generada desde un turno completado, el turno queda 'completado' sin acciones y el Inicio muestra para siempre 'turno completado sin visita registrada'. Al borrar la visita el turno vuelve a 'pendiente'.",
+      "acceptance_criteria": [
+        "Borrar una visita vinculada a un turno completado devuelve el turno a pendiente (tenant-scoped)",
+        "El aviso 'turno completado sin visita' deja de mostrarse tras el borrado",
+        "Builds/lint exit 0; tests"
+      ]
     }
   ]
 }

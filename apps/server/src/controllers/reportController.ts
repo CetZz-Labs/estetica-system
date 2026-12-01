@@ -5,6 +5,7 @@ import { Product } from '../models/Product';
 import { ServiceRecord } from '../models/ServiceRecord';
 import { Tenant } from '../models/Tenant';
 import { LOW_STOCK_THRESHOLD } from '../utils/stock';
+import { getInactiveClientIds } from '../utils/activeClients';
 import { addDays, listDays, startOfDayInTimezone } from '../utils/reportRange';
 
 const DEFAULT_TZ = 'America/Argentina/Buenos_Aires';
@@ -27,8 +28,11 @@ export const getAppointmentsReport = async (req: Request, res: Response) => {
         const endExclusive = startOfDayInTimezone(addDays(to, 1), tz);
 
         // aggregate() no castea: tenantId se convierte a ObjectId explícitamente.
+        // UX-99: se excluyen turnos de clientas dadas de baja.
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
         const match = {
             tenantId: new Types.ObjectId(String(req.tenantId)),
+            client: { $nin: inactiveIds },
             isActive: true,
             startTime: { $gte: start, $lt: endExclusive }
         };
@@ -96,10 +100,12 @@ export const getOccupancyReport = async (req: Request, res: Response) => {
         const start = startOfDayInTimezone(from, tz);
         const endExclusive = startOfDayInTimezone(addDays(to, 1), tz);
 
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
         const buckets = await Appointment.aggregate([
             {
                 $match: {
                     tenantId: new Types.ObjectId(String(req.tenantId)),
+                    client: { $nin: inactiveIds },
                     isActive: true,
                     status: { $ne: 'cancelled' },
                     startTime: { $gte: start, $lt: endExclusive }
@@ -150,9 +156,10 @@ export const getServicesReport = async (req: Request, res: Response) => {
         const start = startOfDayInTimezone(from, 'UTC');
         const endExclusive = startOfDayInTimezone(addDays(to, 1), 'UTC');
         const tenantId = new Types.ObjectId(String(req.tenantId));
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
 
         const [result] = await ServiceRecord.aggregate([
-            { $match: { tenantId, serviceDate: { $gte: start, $lt: endExclusive } } },
+            { $match: { tenantId, client: { $nin: inactiveIds }, serviceDate: { $gte: start, $lt: endExclusive } } },
             {
                 $facet: {
                     visits: [{ $count: 'n' }],
@@ -235,11 +242,12 @@ export const getProductsReport = async (req: Request, res: Response) => {
         const start = startOfDayInTimezone(from, 'UTC');
         const endExclusive = startOfDayInTimezone(addDays(to, 1), 'UTC');
         const tenantId = new Types.ObjectId(String(req.tenantId));
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99: baja el consumo reportado (stock ya descontado)
         const lowFilter = { tenantId, isActive: true, stock: { $lte: LOW_STOCK_THRESHOLD } };
 
         const [agg, lowItems, lowTotal] = await Promise.all([
             ServiceRecord.aggregate([
-                { $match: { tenantId, serviceDate: { $gte: start, $lt: endExclusive } } },
+                { $match: { tenantId, client: { $nin: inactiveIds }, serviceDate: { $gte: start, $lt: endExclusive } } },
                 { $unwind: '$productsUsed' },
                 {
                     $group: {
@@ -332,10 +340,11 @@ export const getClientsReport = async (req: Request, res: Response) => {
         const now = new Date();
         const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
         const cutoff = new Date(today.getTime() - INACTIVE_THRESHOLD_DAYS * DAY_MS);
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
 
         const [rangeAgg, inactiveAgg] = await Promise.all([
             ServiceRecord.aggregate([
-                { $match: { tenantId, serviceDate: { $gte: start, $lt: endExclusive } } },
+                { $match: { tenantId, client: { $nin: inactiveIds }, serviceDate: { $gte: start, $lt: endExclusive } } },
                 { $group: { _id: '$client', visits: { $sum: 1 }, first: { $min: '$serviceDate' }, last: { $max: '$serviceDate' } } },
                 // Última visita previa al rango (limit 1 sobre el índice), por cliente del rango.
                 {
@@ -371,7 +380,7 @@ export const getClientsReport = async (req: Request, res: Response) => {
                 }
             ]),
             ServiceRecord.aggregate([
-                { $match: { tenantId } },
+                { $match: { tenantId, client: { $nin: inactiveIds } } },
                 { $group: { _id: '$client', visits: { $sum: 1 }, last: { $max: '$serviceDate' } } },
                 { $match: { last: { $lt: cutoff } } },
                 {

@@ -6,7 +6,9 @@ import { ServiceRecord } from '../models/ServiceRecord';
 import { Product } from '../models/Product';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
+import { Client } from '../models/Client';
 import { isBeforeCalendarDay } from '../utils/dateUtils';
+import { getInactiveClientIds } from '../utils/activeClients';
 
 async function checkBusinessHours(tenantId: string, startDate: Date, endDate: Date): Promise<string | null> {
     const tenant = await Tenant.findById(tenantId);
@@ -86,8 +88,10 @@ export const createAppointment = async (req: Request, res: Response) => {
 
         // Verificar solapamiento solo si hay profesional asignada.
         if (professionalId) {
+            const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
             const overlap = await Appointment.findOne({
                 tenantId: req.tenantId,
+                client: { $nin: inactiveIds },
                 professional: professionalId,
                 isActive: true,
                 status: { $in: ['pending', 'confirmed'] },
@@ -136,7 +140,9 @@ export const getAppointments = async (req: Request, res: Response) => {
     try {
         const { startDate, endDate, professional, status } = req.query;
 
-        const filter: any = { tenantId: req.tenantId, isActive: true };
+        // UX-99: excluir turnos de clientas dadas de baja.
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
+        const filter: any = { tenantId: req.tenantId, client: { $nin: inactiveIds }, isActive: true };
 
         if (startDate || endDate) {
             filter.startTime = {};
@@ -227,9 +233,11 @@ export const updateAppointment = async (req: Request, res: Response) => {
         const checkEndTime = newEndTime || existing.endTime;
 
         if ((professional || startTime) && checkProfessional) {
+            const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
             const overlap = await Appointment.findOne({
                 _id: { $ne: id },
                 tenantId: req.tenantId,
+                client: { $nin: inactiveIds },
                 professional: checkProfessional,
                 isActive: true,
                 status: { $in: ['pending', 'confirmed'] },
@@ -360,6 +368,7 @@ export const completeAppointment = async (req: Request, res: Response) => {
             nextTouchupDate: finalNextTouchupDate,
             touchupStatus: finalNextTouchupDate ? 'pending' : 'completed',
             appointment: appointment._id,
+            professional: effectiveProfessional,
         });
         const saved = await serviceRecord.save();
 
@@ -403,8 +412,10 @@ export const completeAppointment = async (req: Request, res: Response) => {
 
 export const getPendingRegistration = async (req: Request, res: Response) => {
     try {
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99
         const appointments = await Appointment.find({
             tenantId: req.tenantId,
+            client: { $nin: inactiveIds },
             isActive: true,
             status: 'completed',
             _id: { $nin: await ServiceRecord.find({ tenantId: req.tenantId }).distinct('appointment') }
@@ -455,6 +466,12 @@ export const getClientAppointments = async (req: Request, res: Response) => {
         const { clientId } = req.params;
         const { status } = req.query;
 
+        // UX-99 (P2): la clienta debe existir en el tenant y estar activa; si no, 404.
+        const activeClient = await Client.findOne({ _id: clientId, tenantId: req.tenantId, isActive: true });
+        if (!activeClient) {
+            return res.status(404).json({ error: 'Cliente no encontrado' });
+        }
+
         const filter: any = { tenantId: req.tenantId, client: clientId, isActive: true };
         if (status) filter.status = status;
 
@@ -476,8 +493,10 @@ export const getUpcomingAppointments = async (req: Request, res: Response) => {
         const now = new Date();
         const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
+        const inactiveIds = await getInactiveClientIds(req.tenantId); // UX-99 (antes del limit)
         const appointments = await Appointment.find({
             tenantId: req.tenantId,
+            client: { $nin: inactiveIds },
             isActive: true,
             status: { $in: ['pending', 'confirmed'] },
             startTime: { $gte: now, $lte: thirtyDaysFromNow }
