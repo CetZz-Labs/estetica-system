@@ -15,6 +15,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import RegistroModal from '../components/RegistroModal';
 import Pagination from '../components/ui/Pagination';
 import ServiceRecordDetail from '../components/ServiceRecordDetail';
+import TouchupWhatsAppAction from '../components/TouchupWhatsAppAction';
 import Modal from '../components/ui/Modal';
 
 const PAGE_SIZE = 7; // debe coincidir con el page-size del backend
@@ -261,6 +262,9 @@ export default function PerfilCliente() {
                                                 </p>
                                             </div>
                                             <div className="flex items-center gap-2 shrink-0">
+                                                {registro.touchupStatus === 'pending' && registro.nextTouchupDate && cliente?.isActive && (
+                                                    <TouchupWhatsAppAction record={{ ...registro, client: { ...registro.client, phone: cliente.phone } }} />
+                                                )}
                                                 {registro.touchupStatus === 'completed' && (
                                                     <span className="bg-green-50 text-ring border border-green-100 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">Retoque Listo</span>
                                                 )}

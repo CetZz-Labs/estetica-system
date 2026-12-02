@@ -7,7 +7,7 @@ import { Appointment } from '../models/Appointment';
 import { closeSupersededTouchups, resolveInitialTouchupStatus } from '../utils/touchups';
 import { Professional } from '../models/Professional';
 import { Tenant } from '../models/Tenant';
-import { isBeforeCalendarDay, toLocalDateString, calendarDayOf } from '../utils/dateUtils';
+import { isBeforeCalendarDay, toLocalDateString, calendarDayOf, zonedTimeToUtc } from '../utils/dateUtils';
 import { isFutureDateConfirmed, respondFutureDateConfirmation } from '../utils/futureDate';
 import { getInactiveClientIds } from '../utils/activeClients';
 
@@ -307,6 +307,76 @@ export const getUpcomingTouchups = async (req: Request, res: Response) => {
     }
 };
 
+// UX-106: tope fijo por grupo del widget de recordatorios (exento de paginación, P1).
+const REMINDER_GROUP_LIMIT = 50;
+const DEFAULT_TZ = 'America/Argentina/Buenos_Aires';
+
+// Suma días a un 'YYYY-MM-DD' sin pasar por la tz del proceso.
+const addDaysToDayString = (day: string, days: number): string => {
+    const [y, m, d] = day.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+};
+
+// 3.b Read - Retoques para Recordatorios (GET /api/registros/retoques/recordatorios)
+// Devuelve { overdue, thisWeek }: vencidos (antes de hoy) y de hoy a hoy+7 días corridos,
+// ambos medidos por día calendario en la tz del tenant. Máx 50 por grupo, orden asc.
+export const getTouchupReminders = async (req: Request, res: Response) => {
+    try {
+        const tenant = await Tenant.findById(req.tenantId);
+        const tz = tenant?.timezone || DEFAULT_TZ;
+
+        const today = toLocalDateString(new Date(), tz);
+        const startOfToday = zonedTimeToUtc(today, '00:00', tz);
+        const endOfWindow = zonedTimeToUtc(addDaysToDayString(today, 8), '00:00', tz); // exclusivo
+
+        const inactiveIds = await getInactiveClientIds(req.tenantId);
+        const baseFilter = {
+            tenantId: req.tenantId,
+            client: { $nin: inactiveIds },
+            touchupStatus: 'pending' as const
+        };
+        const fetchGroup = (range: Record<string, Date>) =>
+            ServiceRecord.find({ ...baseFilter, nextTouchupDate: range })
+                .select('serviceDate nextTouchupDate touchupNotifiedAt client service')
+                .populate('client', 'firstName lastName phone')
+                .populate('service', 'name')
+                .sort({ nextTouchupDate: 1 })
+                .limit(REMINDER_GROUP_LIMIT)
+                .lean();
+
+        const [overdue, thisWeek] = await Promise.all([
+            fetchGroup({ $lt: startOfToday }),
+            fetchGroup({ $gte: startOfToday, $lt: endOfWindow })
+        ]);
+
+        return res.status(200).json({ overdue, thisWeek });
+    } catch (error) {
+        console.error('Error al obtener los retoques para recordatorios:', error);
+        return res.status(500).json({ error: 'Error interno del servidor al obtener los recordatorios de retoques' });
+    }
+};
+
+// 3.c Marcar retoque como avisado por WhatsApp (PATCH /api/registros/:id/aviso-whatsapp)
+export const markTouchupNotified = async (req: Request, res: Response) => {
+    try {
+        const record = await ServiceRecord.findOne({ _id: req.params.id, tenantId: req.tenantId });
+        if (!record) {
+            return res.status(404).json({ error: 'Registro no encontrado' });
+        }
+        if (record.touchupStatus !== 'pending' || !record.nextTouchupDate) {
+            return res.status(400).json({ error: 'Solo se puede avisar un retoque pendiente con fecha programada' });
+        }
+
+        record.touchupNotifiedAt = new Date();
+        await record.save();
+
+        return res.status(200).json(record);
+    } catch (error) {
+        console.error('Error al marcar el aviso de retoque:', error);
+        return res.status(500).json({ error: 'Error interno del servidor al marcar el aviso' });
+    }
+};
+
 // 4. Update (PUT /api/registros/:id)
 export const updateServiceRecord = async (req: Request, res: Response) => {
     try {
@@ -480,9 +550,17 @@ export const updateServiceRecord = async (req: Request, res: Response) => {
             }));
         }
 
+        // UX-105: reprogramar el retoque (nextTouchupDate distinta a la guardada) resetea el aviso.
+        const update: Record<string, unknown> = { $set: updateData };
+        if (nextTouchupDate !== undefined && existingRecord.touchupNotifiedAt) {
+            const newTime = nextTouchupDate ? new Date(nextTouchupDate).getTime() : null;
+            const oldTime = existingRecord.nextTouchupDate ? existingRecord.nextTouchupDate.getTime() : null;
+            if (newTime !== oldTime) update.$unset = { touchupNotifiedAt: '' };
+        }
+
         const updatedRecord = await ServiceRecord.findOneAndUpdate(
             { _id: id, tenantId: req.tenantId },
-            { $set: updateData },
+            update,
             { new: true, runValidators: true }
         );
 

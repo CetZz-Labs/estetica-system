@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FiMessageCircle, FiPhoneOff, FiAlertCircle, FiCalendar, FiGift, FiCheck } from 'react-icons/fi';
+import { FiAlertCircle, FiCalendar, FiGift, FiCheck, FiScissors } from 'react-icons/fi';
 
 import { getAppointments } from '../api/appointmentApi';
 import { getBirthdaysToday, type BirthdayClient } from '../api/clientApi';
 import { getTenant } from '../api/tenantApi';
+import { getTouchupReminders } from '../api/serviceRecordApi';
 import { handleApiError } from '../api/errorHandler';
-import type { Appointment } from '../types';
-import { getTodayDateString, formatFullDateTime } from '../utils/dates';
+import type { Appointment, TouchupReminderItem, TouchupReminders } from '../types';
+import { getTodayDateString, formatFullDateTime, formatDate } from '../utils/dates';
 import { getLocalDayRangeISO } from '../utils/timeSlots';
-import { toWhatsAppPhone } from '../utils/phone';
+import { buildWhatsAppUrl } from '../utils/whatsapp';
+import { useIsAdmin } from '../utils/useIsAdmin';
+import TouchupWhatsAppAction from '../components/TouchupWhatsAppAction';
+import WhatsAppButton from '../components/ui/WhatsAppButton';
 import { useTopbar } from '../layouts/TopbarContext';
 
 function buildReminderMessage(appointment: Appointment, businessName: string): string {
@@ -43,6 +47,7 @@ function writeBirthdaySent(clientId: string, today: string): void {
 
 export default function Recordatorios() {
     useTopbar({ title: 'Recordatorios' });
+    const isAdmin = useIsAdmin();
 
     // GET /api/turnos acotado al día de hoy — no acepta status 'in' (solo un valor), por eso el
     // filtro pending/confirmed se resuelve acá, sobre un dataset ya acotado a un solo día.
@@ -91,13 +96,89 @@ export default function Recordatorios() {
 
     const businessName = tenantData?.tenant.name ?? 'nuestro negocio';
 
-    const handleSendBirthday = (client: BirthdayClient) => {
-        const waPhone = client.phone ? toWhatsAppPhone(client.phone) : null;
-        if (!waPhone) return;
-        const message = buildBirthdayMessage(client, businessName);
-        window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`, '_blank');
+    const markBirthdaySent = (client: BirthdayClient) => {
         writeBirthdaySent(client._id, today);
         setSentIds((prev) => new Set(prev).add(client._id));
+    };
+
+    const {
+        data: touchupReminders,
+        isLoading: isLoadingTouchups,
+        isError: isErrorTouchups,
+        error: errorTouchups,
+    } = useQuery<TouchupReminders>({
+        queryKey: ['touchup-reminders', today],
+        queryFn: getTouchupReminders,
+        enabled: isAdmin,
+    });
+
+    useEffect(() => {
+        if (isErrorTouchups) {
+            handleApiError(errorTouchups, 'No se pudieron cargar los retoques.');
+        }
+    }, [isErrorTouchups, errorTouchups]);
+
+    const renderTouchupGroup = (title: string, emptyText: string, items: TouchupReminderItem[]) => (
+        <div>
+            <h3 className="px-6 pt-4 pb-1 text-xs font-semibold uppercase tracking-widest text-muted">
+                {title} ({items.length})
+            </h3>
+            {items.length === 0 ? (
+                <p className="px-6 py-3 text-sm text-muted">{emptyText}</p>
+            ) : (
+                <ul className="divide-y divide-border-soft">
+                    {items.map((item) => (
+                        <li key={item._id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+                            <div className="min-w-0">
+                                <p className="text-sm font-medium text-text truncate">
+                                    {`${item.client.firstName} ${item.client.lastName ?? ''}`.trim()}
+                                </p>
+                                <p className="text-xs text-muted">
+                                    {item.service.name} · Retoque: {formatDate(item.nextTouchupDate)}
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <TouchupWhatsAppAction record={item} />
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+
+    const renderTouchups = () => {
+        if (isLoadingTouchups) {
+            return (
+                <div className="space-y-3 p-6">
+                    {Array.from({ length: 3 }).map((_, i) => (
+                        <div key={i} className="h-12 animate-pulse rounded-card bg-surface-2" />
+                    ))}
+                </div>
+            );
+        }
+        if (isErrorTouchups || !touchupReminders) {
+            return (
+                <div className="flex items-center gap-2 p-6 text-alert-text">
+                    <FiAlertCircle size={20} aria-hidden />
+                    <p className="text-sm">No pudimos cargar los retoques. Reintentá en unos segundos.</p>
+                </div>
+            );
+        }
+        if (!touchupReminders.overdue.length && !touchupReminders.thisWeek.length) {
+            return (
+                <div className="flex items-center gap-2 p-6 text-muted">
+                    <FiScissors size={20} aria-hidden />
+                    <p className="text-sm">No hay retoques vencidos ni para esta semana.</p>
+                </div>
+            );
+        }
+        return (
+            <div className="pb-2">
+                {renderTouchupGroup('Vencidos', 'No hay retoques vencidos.', touchupReminders.overdue)}
+                {renderTouchupGroup('Esta semana', 'No hay retoques para esta semana.', touchupReminders.thisWeek)}
+            </div>
+        );
     };
 
     const renderBirthdays = () => {
@@ -130,7 +211,7 @@ export default function Recordatorios() {
             <ul className="divide-y divide-border-soft">
                 {birthdays.map((client) => {
                     const fullName = `${client.firstName} ${client.lastName ?? ''}`.trim();
-                    const waPhone = client.phone ? toWhatsAppPhone(client.phone) : null;
+                    const waPhone = buildWhatsAppUrl(client.phone, '');
                     const sent = sentIds.has(client._id) || readBirthdaySent(client._id, today);
                     return (
                         <li key={client._id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
@@ -145,38 +226,19 @@ export default function Recordatorios() {
                             </div>
                             <div className="flex items-center gap-3">
                                 {!waPhone && <span className="text-xs text-muted">Sin teléfono válido cargado</span>}
-                                <button
-                                    type="button"
-                                    disabled={!waPhone}
-                                    onClick={() => handleSendBirthday(client)}
-                                    aria-label={waPhone ? `Enviar saludo por WhatsApp a ${fullName}` : 'Sin teléfono cargado, no se puede enviar saludo'}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-ctrl bg-sage-bg text-sage-text text-xs font-semibold hover:opacity-80 transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted disabled:hover:opacity-100"
-                                >
-                                    {waPhone ? (
-                                        <>
-                                            <FiMessageCircle aria-hidden />
-                                            Enviar saludo por WhatsApp
-                                        </>
-                                    ) : (
-                                        <>
-                                            <FiPhoneOff aria-hidden />
-                                            Sin teléfono
-                                        </>
-                                    )}
-                                </button>
+                                <WhatsAppButton
+                                    phone={client.phone}
+                                    message={buildBirthdayMessage(client, businessName)}
+                                    label="Enviar saludo por WhatsApp"
+                                    ariaLabel={`Enviar saludo por WhatsApp a ${fullName}`}
+                                    onSent={() => markBirthdaySent(client)}
+                                />
                             </div>
                         </li>
                     );
                 })}
             </ul>
         );
-    };
-
-    const handleSendReminder = (appointment: Appointment) => {
-        const waPhone = appointment.client.phone ? toWhatsAppPhone(appointment.client.phone) : null;
-        if (!waPhone) return;
-        const message = buildReminderMessage(appointment, businessName);
-        window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`, '_blank');
     };
 
     const renderAppointments = () => {
@@ -228,7 +290,6 @@ export default function Recordatorios() {
                     <tbody>
                         {todaysReminders.map((appointment) => {
                             const clientName = `${appointment.client.firstName} ${appointment.client.lastName ?? ''}`.trim();
-                            const waPhone = appointment.client.phone ? toWhatsAppPhone(appointment.client.phone) : null;
 
                             return (
                                 <tr key={appointment._id} className="border-b border-border-soft last:border-0 hover:bg-surface-2">
@@ -237,25 +298,12 @@ export default function Recordatorios() {
                                     <td className="px-5 py-[13px] text-sm text-text-2 whitespace-nowrap">{formatFullDateTime(appointment.startTime)}</td>
                                     <td className="px-5 py-[13px] text-sm text-text-2">{appointment.professional?.name ?? '—'}</td>
                                     <td className="px-5 py-[13px]">
-                                        <button
-                                            type="button"
-                                            disabled={!waPhone}
-                                            onClick={() => handleSendReminder(appointment)}
-                                            aria-label={waPhone ? 'Enviar recordatorio por WhatsApp' : 'Sin teléfono cargado, no se puede enviar recordatorio'}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-ctrl bg-sage-bg text-sage-text text-xs font-semibold hover:opacity-80 transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted disabled:hover:opacity-100"
-                                        >
-                                            {waPhone ? (
-                                                <>
-                                                    <FiMessageCircle aria-hidden />
-                                                    Enviar recordatorio por WhatsApp
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <FiPhoneOff aria-hidden />
-                                                    Sin teléfono
-                                                </>
-                                            )}
-                                        </button>
+                                        <WhatsAppButton
+                                            phone={appointment.client.phone}
+                                            message={buildReminderMessage(appointment, businessName)}
+                                            label="Enviar recordatorio por WhatsApp"
+                                            ariaLabel="Enviar recordatorio por WhatsApp"
+                                        />
                                     </td>
                                 </tr>
                             );
@@ -276,6 +324,15 @@ export default function Recordatorios() {
                 </h2>
                 {renderBirthdays()}
             </section>
+            {isAdmin && (
+            <section aria-labelledby="touchups-title" className="bg-surface border border-border rounded-card overflow-hidden">
+                <h2 id="touchups-title" className="flex items-center gap-2 px-6 pt-6 font-serif text-xl text-text">
+                    <FiScissors aria-hidden />
+                    Retoques
+                </h2>
+                {renderTouchups()}
+            </section>
+            )}
             <section aria-labelledby="appointments-title" className="space-y-3">
                 <h2 id="appointments-title" className="flex items-center gap-2 font-serif text-xl text-text">
                     <FiCalendar aria-hidden />

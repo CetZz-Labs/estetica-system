@@ -5,6 +5,8 @@ import {
     createServiceRecord,
     getClientRecords,
     getUpcomingTouchups,
+    getTouchupReminders,
+    markTouchupNotified,
     updateServiceRecord,
     deleteServiceRecord,
     getRecentRecords,
@@ -24,6 +26,8 @@ router.use(checkTenantAccess);
 
 // 3. Read - Próximos Retoques / Dashboard (GET /api/registros/retoques)
 router.get('/retoques', getUpcomingTouchups);
+// UX-106: vencidos + semana para /recordatorios (solo ADMIN). Antes de cualquier ruta con :id.
+router.get('/retoques/recordatorios', requireRole('ADMIN'), getTouchupReminders);
 router.get('/recientes', getRecentRecords);
 
 // 1.b Read - Listado general paginado con filtros combinados (GET /api/registros)
@@ -116,6 +120,17 @@ router.put(
         validateRequest
     ],
     updateServiceRecord
+);
+
+// UX-105: marcar retoque como avisado por WhatsApp — solo ADMIN. No reutiliza el PUT /:id.
+router.patch(
+    '/:id/aviso-whatsapp',
+    [
+        requireRole('ADMIN'),
+        param('id').isMongoId().withMessage('El ID del registro no es válido'),
+        validateRequest
+    ],
+    markTouchupNotified
 );
 
 // 5. Delete (DELETE /api/registros/:id) — solo ADMIN (UX-72: restaura stock, borrado físico)

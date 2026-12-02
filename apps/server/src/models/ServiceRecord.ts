@@ -25,6 +25,7 @@ export interface IServiceRecord extends Document {
     nextTouchupDate?: Date;
     touchupStatus: 'pending' | 'completed' | 'cancelled';
     appointment?: Types.ObjectId;
+    touchupNotifiedAt?: Date; // UX-105: cuándo se avisó por WhatsApp (se resetea si cambia nextTouchupDate)
     createdAt: Date;
     updatedAt: Date;
 }
@@ -56,7 +57,8 @@ const ServiceRecordSchema: Schema = new Schema({
         default: 'pending',
         index: true
     },
-    appointment: { type: Schema.Types.ObjectId, ref: 'Appointment', default: null }
+    appointment: { type: Schema.Types.ObjectId, ref: 'Appointment', default: null },
+    touchupNotifiedAt: { type: Date }
 }, {
     timestamps: true
 });
