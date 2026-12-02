@@ -4,6 +4,12 @@ import { Link } from 'react-router';
 import type { Appointment } from '../types';
 import { formatDateTime, formatFullDateTime, formatTime } from '../utils/dates';
 import { getStatusIcon, getRenderStatus, getStatusLabel } from '../utils/appointmentStatus';
+import WhatsAppButton from './ui/WhatsAppButton';
+
+function buildAppointmentReminder(appointment: Appointment): string {
+    const serviceName = appointment.service?.name ?? 'tu turno';
+    return `Hola ${appointment.client.firstName}! Te recordamos tu turno para "${serviceName}" el ${formatFullDateTime(appointment.startTime)}. Te esperamos!`;
+}
 
 interface DetailProps {
     appointment: Appointment;
@@ -43,6 +49,16 @@ export default function AppointmentDetail({ appointment }: DetailProps) {
                         <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5"><FiPhone /> {appointment.client.phone}</p>
                     )}
                 </div>
+                {(appointment.status === 'pending' || appointment.status === 'confirmed') && (
+                    <div className="ml-auto">
+                        <WhatsAppButton
+                            phone={appointment.client.phone}
+                            message={buildAppointmentReminder(appointment)}
+                            label="Recordar turno"
+                            ariaLabel="Enviar recordatorio del turno por WhatsApp"
+                        />
+                    </div>
+                )}
             </div>
 
             {appointment.service && (

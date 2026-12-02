@@ -1,5 +1,5 @@
 import api from '../libs/axios';
-import type { Paginated, ServiceRecord } from '../types';
+import type { Paginated, ServiceRecord, TouchupReminders } from '../types';
 
 export interface ServiceRecordPayload {
     client: string;
@@ -66,6 +66,18 @@ export const getClientRecords = async (
 /** GET /api/registros/retoques — Próximos retoques pendientes */
 export const getUpcomingTouchups = async (): Promise<ServiceRecord[]> => {
     const response = await api.get('/registros/retoques');
+    return response.data;
+};
+
+/** GET /api/registros/retoques/recordatorios — Retoques vencidos y de esta semana (UX-106, tope fijo, sin paginar) */
+export const getTouchupReminders = async (): Promise<TouchupReminders> => {
+    const response = await api.get('/registros/retoques/recordatorios');
+    return response.data;
+};
+
+/** PATCH /api/registros/:id/aviso-whatsapp — Marca el retoque como avisado ahora (UX-105) */
+export const markTouchupNotified = async (id: string): Promise<{ touchupNotifiedAt: string }> => {
+    const response = await api.patch(`/registros/${id}/aviso-whatsapp`);
     return response.data;
 };
 

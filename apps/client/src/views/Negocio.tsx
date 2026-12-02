@@ -1,16 +1,65 @@
 import { useEffect, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FiAlertCircle, FiBell, FiBellOff, FiSmartphone } from 'react-icons/fi';
+import { FiAlertCircle, FiBell, FiBellOff, FiMessageCircle, FiSmartphone } from 'react-icons/fi';
 
 import { savePushSubscription, deletePushSubscription } from '../api/pushNotificationApi';
+import { getTenant, updateTenant } from '../api/tenantApi';
 import { handleApiError } from '../api/errorHandler';
 import { urlBase64ToUint8Array, isIOS } from '../utils/webPush';
+import {
+    DEFAULT_TOUCHUP_TEMPLATE,
+    TOUCHUP_TEMPLATE_MAX_LENGTH,
+    TOUCHUP_TEMPLATE_VARIABLES,
+    renderTemplate,
+} from '../utils/whatsapp';
+
+interface TemplateFormData {
+    touchup: string;
+}
 
 type PushToggleState = 'checking' | 'unsupported' | 'enabled' | 'disabled' | 'denied';
 
 export default function Negocio() {
     const [pushState, setPushState] = useState<PushToggleState>('checking');
     const [isTogglingPush, setIsTogglingPush] = useState(false);
+    const queryClient = useQueryClient();
+
+    const { data: tenantData, isLoading: isLoadingTenant, isError: isErrorTenant, error: errorTenant } = useQuery({
+        queryKey: ['tenant'],
+        queryFn: getTenant,
+    });
+
+    const {
+        register,
+        handleSubmit,
+        reset,
+        setValue,
+        control,
+        formState: { errors, isDirty },
+    } = useForm<TemplateFormData>({ defaultValues: { touchup: DEFAULT_TOUCHUP_TEMPLATE } });
+
+    const savedTemplate = tenantData?.tenant.whatsappTemplates?.touchup;
+    useEffect(() => {
+        if (savedTemplate !== undefined) reset({ touchup: savedTemplate });
+    }, [savedTemplate, reset]);
+
+    useEffect(() => {
+        if (isErrorTenant) handleApiError(errorTenant, 'No se pudo cargar la configuración del negocio');
+    }, [isErrorTenant, errorTenant]);
+
+    const { mutate: saveTemplate, isPending: isSavingTemplate } = useMutation({
+        mutationFn: (data: TemplateFormData) => updateTenant({ whatsappTemplates: { touchup: data.touchup.trim() } }),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['tenant'] });
+            toast.success('Mensaje de retoques guardado');
+        },
+        onError: (error) => handleApiError(error, 'Error al guardar el mensaje de retoques'),
+    });
+
+    const watchedTemplate = useWatch({ control, name: 'touchup' });
+    const templatePreview = renderTemplate(watchedTemplate || '', { nombre: 'María', dias: 30, servicio: 'Color' });
 
     useEffect(() => {
         let cancelled = false;
@@ -160,6 +209,85 @@ export default function Negocio() {
                     </p>
                 )}
             </div>
+
+            <form
+                onSubmit={handleSubmit((data) => saveTemplate(data))}
+                className="bg-surface border border-border rounded-card p-6 sm:p-8 space-y-5 mt-6"
+            >
+                <div className="flex items-center gap-2">
+                    <FiMessageCircle className="text-text-2 text-lg" aria-hidden />
+                    <h2 className="font-serif text-xl text-text">Mensaje de WhatsApp para retoques</h2>
+                </div>
+
+                <p className="text-sm text-muted">
+                    Este texto se usa al avisar a una clienta que le toca su retoque. Variables disponibles:{' '}
+                    {TOUCHUP_TEMPLATE_VARIABLES.map((variable) => (
+                        <code key={variable} className="mx-0.5 px-1.5 py-0.5 rounded-ctrl bg-surface-2 text-text-2 text-xs">
+                            {variable}
+                        </code>
+                    ))}
+                    . {'{dias}'} son los días desde la visita.
+                </p>
+
+                {isLoadingTenant ? (
+                    <div className="h-24 animate-pulse rounded-card bg-surface-2" />
+                ) : isErrorTenant ? (
+                    <div className="flex items-center gap-2 text-alert-text">
+                        <FiAlertCircle size={20} aria-hidden />
+                        <p className="text-sm">No pudimos cargar el mensaje. Reintentá en unos segundos.</p>
+                    </div>
+                ) : (
+                    <>
+                        <div>
+                            <label htmlFor="touchup-template" className="block text-xs font-semibold uppercase tracking-widest text-muted mb-2">
+                                Mensaje
+                            </label>
+                            <textarea
+                                id="touchup-template"
+                                rows={4}
+                                maxLength={TOUCHUP_TEMPLATE_MAX_LENGTH}
+                                aria-invalid={errors.touchup ? 'true' : 'false'}
+                                className="w-full rounded-ctrl border border-border bg-surface px-3 py-2 text-sm text-text focus:outline-2 focus:outline-accent-rose"
+                                {...register('touchup', {
+                                    required: 'El mensaje no puede estar vacío',
+                                    validate: (value) => value.trim().length > 0 || 'El mensaje no puede estar vacío',
+                                    maxLength: { value: TOUCHUP_TEMPLATE_MAX_LENGTH, message: `Máximo ${TOUCHUP_TEMPLATE_MAX_LENGTH} caracteres` },
+                                })}
+                            />
+                            {errors.touchup && (
+                                <p className="flex items-center gap-1.5 text-xs text-alert-text mt-1">
+                                    <FiAlertCircle aria-hidden /> {errors.touchup.message}
+                                </p>
+                            )}
+                        </div>
+
+                        <div>
+                            <p className="text-xs font-semibold uppercase tracking-widest text-muted mb-2">Vista previa</p>
+                            <p className="text-sm text-text-2 bg-surface-2 border border-border rounded-ctrl p-3 whitespace-pre-wrap break-words">
+                                {templatePreview}
+                            </p>
+                            <p className="text-xs text-muted mt-1">Ejemplo con: María, 30 días, Color.</p>
+                        </div>
+
+                        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+                            <button
+                                type="button"
+                                onClick={() => setValue('touchup', DEFAULT_TOUCHUP_TEMPLATE, { shouldDirty: true, shouldValidate: true })}
+                                className="px-4 py-2 rounded-ctrl border border-border text-sm font-medium text-text-2 hover:bg-surface-2 cursor-pointer"
+                            >
+                                Restaurar mensaje original
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={isSavingTemplate || !isDirty}
+                                className="px-4 py-2 rounded-ctrl bg-sage-bg text-sage-text text-sm font-semibold hover:opacity-80 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {isSavingTemplate ? 'Guardando...' : 'Guardar mensaje'}
+                            </button>
+                        </div>
+                    </>
+                )}
+            </form>
         </div>
     );
 }

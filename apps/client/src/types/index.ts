@@ -66,11 +66,27 @@ export interface ServiceRecord {
     productsUsed?: UsedProduct[];
     nextTouchupDate?: string; // ISO string
     touchupStatus: 'pending' | 'completed' | 'cancelled';
+    touchupNotifiedAt?: string; // ISO string — UX-105: cuándo se avisó por WhatsApp
     appointment?: string;
     professional?: { _id: string; name: string; color: string };
     createdAt: string; // ISO string
     updatedAt: string; // ISO string
     __v?: number;
+}
+
+/** UX-106: item de GET /registros/retoques/recordatorios */
+export interface TouchupReminderItem {
+    _id: string;
+    serviceDate: string;
+    nextTouchupDate: string;
+    touchupNotifiedAt?: string;
+    client: { _id: string; firstName: string; lastName?: string; phone?: string };
+    service: { _id: string; name: string };
+}
+
+export interface TouchupReminders {
+    overdue: TouchupReminderItem[];
+    thisWeek: TouchupReminderItem[];
 }
 
 export interface Client {

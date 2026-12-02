@@ -17,6 +17,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import Modal from '../components/ui/Modal';
 import AppointmentDetail, { AppointmentDetailFooter } from '../components/AppointmentDetail';
 import ServiceRecordDetail from '../components/ServiceRecordDetail';
+import TouchupWhatsAppAction from '../components/TouchupWhatsAppAction';
 import { Link } from 'react-router';
 
 const getGreeting = (): string => {
@@ -500,6 +501,7 @@ export default function Dashboard() {
                                             {status.label}
                                         </span>
                                         <span className="text-[11.5px] text-muted whitespace-nowrap hidden sm:inline">{formatDate(registro.nextTouchupDate)}</span>
+                                        <TouchupWhatsAppAction record={registro} variant="icon" />
                                         <button
                                             type="button"
                                             onClick={(e) => handleCancelTouchup(e, registro._id)}

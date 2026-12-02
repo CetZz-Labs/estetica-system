@@ -1907,6 +1907,35 @@
         "No autocompleta en edición ni pastVisitMode ni si la sugerida cae antes de hoy",
         "Builds/lint exit 0"
       ]
+    },
+    {
+      "id": "UX-105",
+      "name": "Avisar por WhatsApp un retoque (plantilla editable + registro de aviso)",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Pedido PM #15. Botón 'Avisar por WhatsApp' (wa.me con mensaje prellenado) en retoques de Inicio, ficha de la clienta y detalle del turno. Plantilla única editable en Mi Negocio con variables {nombre}, {dias} (días desde la visita) y {servicio}. Se registra la fecha del aviso del retoque (touchupNotifiedAt) para no escribir dos veces: badge 'Avisada el dd/mm' y confirmación para reenviar; cambiar la fecha del retoque resetea el aviso. Detalle del turno: recordatorio de turno sin persistir. Solo ADMIN.",
+      "acceptance_criteria": [
+        "Tenant.whatsappTemplates.touchup con default; GET/PUT /api/negocio la leen/escriben (solo ADMIN, whitelist + validator)",
+        "ServiceRecord.touchupNotifiedAt + PATCH /api/registros/:id/aviso-whatsapp tenant-scoped (404 cross-tenant), solo retoque pending",
+        "Cambiar nextTouchupDate resetea touchupNotifiedAt",
+        "WhatsAppButton compartido (trifecta sin teléfono, toWhatsAppPhone) y card de plantilla en Negocio.tsx",
+        "Botones en Dashboard, ProfileClient y AppointmentDetail; badge de aviso",
+        "Builds/lint exit 0; tests backend nuevos"
+      ]
+    },
+    {
+      "id": "UX-106",
+      "name": "Recordatorios: retoques vencidos y de la semana con WhatsApp",
+      "module": "Fixes",
+      "phase": "Fase 5",
+      "status": "done",
+      "description": "Pedido PM #16. /recordatorios suma una sección de retoques vencidos y de esta semana, cada uno con el botón de WhatsApp de UX-105. Endpoint nuevo con límite fijo (exento de paginación), tenant-scoped, excluye clientas de baja (P19).",
+      "acceptance_criteria": [
+        "GET de retoques para recordatorios: vencidos + próximos 7 días, tenant-scoped, clientas activas, límite fijo",
+        "Sección en Recordatorios con 4 estados, badge de aviso y botón WhatsApp",
+        "Builds/lint exit 0; tests backend nuevos"
+      ]
     }
   ]
 }

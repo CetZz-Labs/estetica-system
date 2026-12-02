@@ -7,6 +7,7 @@ export interface TenantSettings {
     timezone: string;
     currency: string;
     isActive?: boolean;
+    whatsappTemplates?: { touchup: string };
 }
 
 export const getTenant = async (): Promise<{ tenant: TenantSettings }> => {

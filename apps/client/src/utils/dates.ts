@@ -164,3 +164,20 @@ export const computeSuggestedTouchup = (serviceDate: string, days: number | unde
     const suggested = toLocalDateString(date);
     return suggested < todayStr ? null : suggested;
 };
+
+/**
+ * Días de calendario transcurridos desde una fecha de visita (date-only, anclada a UTC) hasta hoy,
+ * contando ambos días en UTC (UX-105). Evita el desfase de un día de comparar por milisegundos.
+ * Nunca devuelve negativos.
+ */
+export const getDaysSince = (serviceDate: string): number => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const diff = Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${serviceDate.slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(diff)) return 0;
+    return Math.max(0, Math.round(diff / 86400000));
+};
+
+/** Formatea un timestamp real como "dd/mm" (ej. badge "Avisada el 02/12"). */
+export const formatDayMonth = (dateString: string): string => {
+    return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(new Date(dateString));
+};
