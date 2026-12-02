@@ -27,6 +27,12 @@ export const updateTenant = async (req: Request, res: Response) => {
             }
         }
 
+        // UX-105: plantillas de WhatsApp (whitelist por clave; set puntual para no pisar otras plantillas).
+        const touchupTemplate = req.body.whatsappTemplates?.touchup;
+        if (typeof touchupTemplate === 'string') {
+            updates['whatsappTemplates.touchup'] = touchupTemplate;
+        }
+
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({ error: 'No se proporcionaron campos válidos para actualizar' });
         }
