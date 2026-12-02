@@ -44,6 +44,12 @@ Centros de estética registrados (Fase 2 / EP-08). Cada tenant es un negocio ind
 
 El SMTP (host, puerto, usuario, contraseña, email remitente) ya **no** vive en este subdocumento — es una config global de la app leída de `process.env.SMTP_*` (ver `src/config/mailConfig.ts`). El nombre visible del remitente sigue siendo `tenant.name`. Ver regla canónica completa en [`governance-rules.md#gov-notify`](governance-rules.md#gov-notify--notificaciones-por-mail-recordatorios-de-turno).
 
+**Subdocumento `whatsappTemplates` (UX-105):**
+
+| Campo | Tipo Mongoose | Requerido | Descripción |
+|-------|--------------|-----------|-------------|
+| `touchup` | `String` | No, default `'Hola {nombre}! Ya pasaron {dias} días de tu {servicio}, ¿te reservo un turno esta semana?'` | Plantilla única del mensaje de retoque. `trim`, `maxlength: 500`. Variables `{nombre}`, `{dias}`, `{servicio}` (se renderizan en el cliente). Editable vía `PUT /api/negocio` (`whatsappTemplates.touchup`, no vacía), solo ADMIN. Tenants previos reciben el default al hidratar |
+
 ---
 
 ### `admins`
@@ -149,6 +155,7 @@ Registro de visitas (eje central del sistema). Vincula cliente + servicio + prod
 | `productsUsed` | `[{ product: ObjectId (ref: Product), quantity: Number, remainingLevel?: Number }]` | No, default `[]` | - | Array de insumos consumidos. `quantity: { min: 0 }`. `remainingLevel` (**UX-81, informativo**): `min: 0, max: 100`, opcional, sin default — estimación libre de la profesional sobre cuánto quedó del envase tras esta visita. NO afecta el descuento de stock (`quantity`) |
 | `nextTouchupDate` | `Date` | No | Indexado | Fecha del próximo retoque calculada automáticamente |
 | `touchupStatus` | `String` (enum) | No, default `'pending'` | Indexado | `'pending'`, `'completed'`, `'cancelled'` |
+| `touchupNotifiedAt` | `Date` | No, sin default | - | **UX-105.** Cuándo se avisó el retoque por WhatsApp (`PATCH /api/registros/:id/aviso-whatsapp`). Se elimina (`$unset`) en `PUT /api/registros/:id` cuando `nextTouchupDate` cambia. Sin índice nuevo, sin migración |
 | `createdAt` | `Date` | Auto | - | Timestamp (Mongoose) |
 | `updatedAt` | `Date` | Auto | - | Timestamp (Mongoose) |
 

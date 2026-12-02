@@ -10,7 +10,8 @@ import {
     getPendingRegistration,
     cancelAppointment,
     getClientAppointments,
-    getUpcomingAppointments
+    getUpcomingAppointments,
+    getFirstFreeSlot
 } from '../controllers/appointmentController';
 import { validateRequest } from '../middlewares/validateRequest';
 
@@ -70,9 +71,22 @@ router.post(
             .isNumeric().withMessage('La cantidad debe ser un número')
             .custom(value => value > 0).withMessage('La cantidad debe ser mayor a 0'),
         body('nextTouchupDate').optional({ checkFalsy: true }).isISO8601().withMessage('La fecha del próximo retoque no es válida').toDate(),
+        body('confirmFutureDate').optional().isBoolean().withMessage('confirmFutureDate debe ser booleano'),
         validateRequest
     ],
     completeAppointment
+);
+
+router.get(
+    '/primer-hueco',
+    [
+        query('date').matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('date debe tener formato YYYY-MM-DD')
+            .custom((v: string) => !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime())).withMessage('date no es una fecha válida'),
+        query('duration').optional().isInt({ min: 5, max: 480 }).withMessage('duration debe ser un entero entre 5 y 480'),
+        query('professional').optional().isMongoId().withMessage('El ID del profesional no es válido'),
+        validateRequest
+    ],
+    getFirstFreeSlot
 );
 
 router.get(

@@ -70,6 +70,18 @@ export function handleApiError(error: unknown, fallbackMessage = 'Ocurrió un er
     toast.error(fallbackMessage);
 }
 
+/** Código del 409 del backend cuando la fecha de la visita es futura y falta confirmar (UX-102). */
+export const FUTURE_DATE_CODE = 'FUTURE_DATE_CONFIRMATION_REQUIRED';
+
+/** true si el error es el 409 de confirmación de fecha futura (no debe mostrar toast de error). */
+export function isFutureDateConfirmation(error: unknown): boolean {
+    return (
+        isAxiosError(error) &&
+        error.response?.status === 409 &&
+        (error.response.data as { code?: string } | undefined)?.code === FUTURE_DATE_CODE
+    );
+}
+
 /**
  * Type guard para AxiosError.
  * Evita usar `any` y mantiene el tipado seguro.

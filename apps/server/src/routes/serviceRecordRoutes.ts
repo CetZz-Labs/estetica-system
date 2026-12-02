@@ -5,6 +5,8 @@ import {
     createServiceRecord,
     getClientRecords,
     getUpcomingTouchups,
+    getTouchupReminders,
+    markTouchupNotified,
     updateServiceRecord,
     deleteServiceRecord,
     getRecentRecords,
@@ -24,6 +26,8 @@ router.use(checkTenantAccess);
 
 // 3. Read - Próximos Retoques / Dashboard (GET /api/registros/retoques)
 router.get('/retoques', getUpcomingTouchups);
+// UX-106: vencidos + semana para /recordatorios (solo ADMIN). Antes de cualquier ruta con :id.
+router.get('/retoques/recordatorios', requireRole('ADMIN'), getTouchupReminders);
 router.get('/recientes', getRecentRecords);
 
 // 1.b Read - Listado general paginado con filtros combinados (GET /api/registros)
@@ -84,6 +88,7 @@ router.post(
         body('nextTouchupDate').optional({ checkFalsy: true }).isISO8601().withMessage('La fecha del próximo retoque no es válida').toDate(),
         body('touchupStatus').optional().isIn(['pending', 'completed', 'canceled']).withMessage('Estado de retoque no válido'),
         body('isBackfill').optional().isBoolean().withMessage('isBackfill debe ser booleano'),
+        body('confirmFutureDate').optional().isBoolean().withMessage('confirmFutureDate debe ser booleano'),
         validateRequest
     ],
     createServiceRecord
@@ -111,9 +116,21 @@ router.put(
 
         body('nextTouchupDate').optional({ checkFalsy: true }).isISO8601().withMessage('La fecha del próximo retoque no es válida').toDate(),
         body('touchupStatus').optional().isIn(['pending', 'completed', 'cancelled']).withMessage('Estado de retoque no válido'),
+        body('confirmFutureDate').optional().isBoolean().withMessage('confirmFutureDate debe ser booleano'),
         validateRequest
     ],
     updateServiceRecord
+);
+
+// UX-105: marcar retoque como avisado por WhatsApp — solo ADMIN. No reutiliza el PUT /:id.
+router.patch(
+    '/:id/aviso-whatsapp',
+    [
+        requireRole('ADMIN'),
+        param('id').isMongoId().withMessage('El ID del registro no es válido'),
+        validateRequest
+    ],
+    markTouchupNotified
 );
 
 // 5. Delete (DELETE /api/registros/:id) — solo ADMIN (UX-72: restaura stock, borrado físico)

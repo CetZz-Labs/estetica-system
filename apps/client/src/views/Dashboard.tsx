@@ -9,7 +9,7 @@ import { getPendingRegistration, cancelAppointment, getUpcomingAppointments } fr
 import { getProductsPage } from '../api/productApi';
 import type { ServiceRecord, Appointment, Product, Paginated } from '../types';
 import type { DashboardStats } from '../api/serviceRecordApi';
-import { formatDate, getTimelineStatus, formatDateTime } from '../utils/dates';
+import { formatDate, getTimelineStatus, formatDateTime, toLocalDateString } from '../utils/dates';
 import { handleApiError } from '../api/errorHandler';
 import { useTopbar } from '../layouts/TopbarContext';
 import RegistroModal from '../components/RegistroModal';
@@ -17,6 +17,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import Modal from '../components/ui/Modal';
 import AppointmentDetail, { AppointmentDetailFooter } from '../components/AppointmentDetail';
 import ServiceRecordDetail from '../components/ServiceRecordDetail';
+import TouchupWhatsAppAction from '../components/TouchupWhatsAppAction';
 import { Link } from 'react-router';
 
 const getGreeting = (): string => {
@@ -252,7 +253,7 @@ export default function Dashboard() {
         setPrefillClient(appt.client._id);
         setPrefillService(appt.service?._id);
         setPrefillProfessional(appt.professional?._id);
-        setPrefillServiceDate(new Date(appt.startTime).toISOString().split('T')[0]);
+        setPrefillServiceDate(toLocalDateString(appt.startTime));
         setIsRegistroModalOpen(true);
     };
 
@@ -500,6 +501,7 @@ export default function Dashboard() {
                                             {status.label}
                                         </span>
                                         <span className="text-[11.5px] text-muted whitespace-nowrap hidden sm:inline">{formatDate(registro.nextTouchupDate)}</span>
+                                        <TouchupWhatsAppAction record={registro} variant="icon" />
                                         <button
                                             type="button"
                                             onClick={(e) => handleCancelTouchup(e, registro._id)}

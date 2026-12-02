@@ -15,6 +15,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import RegistroModal from '../components/RegistroModal';
 import Pagination from '../components/ui/Pagination';
 import ServiceRecordDetail from '../components/ServiceRecordDetail';
+import TouchupWhatsAppAction from '../components/TouchupWhatsAppAction';
 import Modal from '../components/ui/Modal';
 
 const PAGE_SIZE = 7; // debe coincidir con el page-size del backend
@@ -70,6 +71,12 @@ export default function PerfilCliente() {
         onSuccess: () => {
             toast.success('Cliente eliminado');
             queryClient.invalidateQueries({ queryKey: ['clients'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+            queryClient.invalidateQueries({ queryKey: ['upcoming-touchups'] });
+            queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+            queryClient.invalidateQueries({ queryKey: ['appointments'] });
+            queryClient.invalidateQueries({ queryKey: ['service-records'] });
+            queryClient.invalidateQueries({ queryKey: ['pending-registration'] });
             navigate('/clientes');
         },
         onError: (error) => handleApiError(error, 'Error al eliminar el cliente')
@@ -86,6 +93,11 @@ export default function PerfilCliente() {
             queryClient.invalidateQueries({ queryKey: ['service-records'] });
             queryClient.invalidateQueries({ queryKey: ['client-history'] });
             queryClient.invalidateQueries({ queryKey: ['products'] });
+            queryClient.invalidateQueries({ queryKey: ['pending-registration'] });
+            queryClient.invalidateQueries({ queryKey: ['appointments'] });
+            queryClient.invalidateQueries({ queryKey: ['upcoming-touchups'] });
+            queryClient.invalidateQueries({ queryKey: ['recent-movements'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             setConfirmDeleteRecord(null);
         },
         onError: (error) => handleApiError(error, 'No se puede eliminar el registro de visita'),
@@ -250,6 +262,9 @@ export default function PerfilCliente() {
                                                 </p>
                                             </div>
                                             <div className="flex items-center gap-2 shrink-0">
+                                                {registro.touchupStatus === 'pending' && registro.nextTouchupDate && cliente?.isActive && (
+                                                    <TouchupWhatsAppAction record={{ ...registro, client: { ...registro.client, phone: cliente.phone } }} />
+                                                )}
                                                 {registro.touchupStatus === 'completed' && (
                                                     <span className="bg-green-50 text-ring border border-green-100 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">Retoque Listo</span>
                                                 )}

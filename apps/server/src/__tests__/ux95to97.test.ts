@@ -73,7 +73,7 @@ describe('UX-95 — birthDate del cliente', () => {
 
     it('PUT sin birthDate no la toca', async () => {
         const created = await Client.create({ tenantId, firstName: 'Ana', lastName: 'Paz', birthDate: new Date('1985-01-02') });
-        const res = await request(app).put(`/api/clientes/${created._id}`).send({ phone: '123' });
+        const res = await request(app).put(`/api/clientes/${created._id}`).send({ phone: '1155551234' });
         expect(res.status).toBe(200);
         expect(res.body.birthDate).toBe('1985-01-02T00:00:00.000Z');
     });

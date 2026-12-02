@@ -1880,3 +1880,56 @@
 * **Verificación:** server build / client build / client lint Exit 0. Tests server: 115 pass, solo los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-98.md`. UX-98 → **done**.
 * **Pendiente humano:** probar en navegador con un cliente que cumpla años hoy (envío por WhatsApp, marca de enviado) y la push de las 08:00.
 * **Notas del reviewer (no bloqueantes):** el error de cumpleaños dispara toast + bloque inline, lo que roza `frontend.md` §5 (contradice §3; mismo patrón que los turnos): conviene aclarar la regla. `today` se calcula una vez al montar con la fecha del navegador: si la vista queda abierta pasada la medianoche la query y la marca pueden quedar vencidas.
+
+## 2026-12-01 — UX-99 / UX-100: clientas dadas de baja sin huérfanos visibles y turno completado sin visita
+
+* **Origen:** lista de arreglos del PM (análisis de shear.com.ar), ítems #3 y #5.
+* **Agente:** Claude (Leader) + explorer + implementer-backend + implementer-frontend (paralelo) + reviewer (1 ronda).
+* **Rama:** `fix/UX-99-100-huerfanos-turno-trabado` (desde `development`). Sin commitear al cierre.
+* **Decisiones del usuario:** filtrar por `Client.isActive` (sin cascada física); al borrar una visita el turno-retoque auto-creado se cancela por heurística.
+* **UX-99:** helper `utils/activeClients.ts` + `client: {$nin}` en dashboard, historial, turnos, retoques, reportes, schedulers de mail/push y solapamientos; rutas por clienta inactiva → 404. Script de diagnóstico solo lectura `scripts/diagnose-ux99-100-orphans.ts`. Patrón promovido a `patterns-backend.md § P19`.
+* **UX-100:** `deleteServiceRecord` devuelve el turno `completed` → `pending` y cancela el turno-retoque (con `cancelReason`). Bugfix incluido: `completeAppointment` ahora guarda `professional` en la visita (causa del "Sin asignar").
+* **Frontend:** solo invalidaciones de caché en el borrado de visita y de clienta.
+* **Verificación:** server build / client build Exit 0; client lint 0 errores. Tests server: 135 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-99-100.md`. UX-99/100 → **done**.
+* **Pendiente humano:** probar en navegador (borrar clienta con visita/turno/retoque; borrar visita de un turno completado). Correr el script de diagnóstico contra producción para ver los huérfanos existentes (la reparación de datos requiere confirmación aparte).
+* **Notas:** la heurística del retoque depende del texto exacto de la nota 'Retoque programado automáticamente'. Visitas legacy sin `professional` quedan sin backfill. `createAppointment` sigue sin validar existencia/tenant de `client` (fuera de alcance). REP-3 reporta menos consumo al excluir visitas de clientas de baja (documentado en CHANGELOG).
+
+## 2026-12-01 — UX-101: retoques pendientes se cierran al volver la clienta
+
+* **Origen:** lista de arreglos del PM, ítem #4.
+* **Agente:** Claude (Leader) + explorer + implementer-backend + reviewer (1 ronda). Sin cambios de frontend.
+* **Rama:** `fix/UX-99-100-huerfanos-turno-trabado` (apilada sobre UX-99/100, commit 0444392).
+* **Decisiones del usuario:** cerrar por visita de origen (aunque la fecha programada sea futura); script de limpieza dry-run con `--apply`.
+* **Causa:** el criterio UX-13 comparaba la fecha programada del retoque contra la visita nueva, así que un retoque programado después nunca se cerraba.
+* **Backend:** helper `utils/touchups.ts` (`closeSupersededTouchups`): pending del mismo tenant+client+service con `serviceDate < D` → completed; usado por `createServiceRecord` y `completeAppointment`. La visita nueva nace `completed` si no tiene `nextTouchupDate` o si ya existe una posterior del mismo par. Script `diagnose-ux101-stale-touchups.ts` (dry-run por defecto, `--apply`, idempotente, tenant-scoped). Docs: gov-visit, P6, CHANGELOG.
+* **Verificación:** server build Exit 0. Tests server: 141 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-101.md`. UX-101 → **done**.
+* **Pendiente humano:** correr el script en dry-run contra producción y revisar la lista antes de `--apply` (el 27/10 del caso del PM puede ser un retoque legítimo). Probar registrar una visita en navegador.
+* **Notas:** editar `serviceDate` por PUT no vuelve a cerrar retoques; borrar una visita no reabre retoques cerrados (fuera de alcance). El script no tiene test automatizado.
+
+## 2026-12-01 — UX-102 / UX-103 / UX-104: confirmación de fecha futura, teléfono E.164 y retoque autocompletado
+
+* **Origen:** lista de arreglos del PM, ítems #6, #7 y #8.
+* **Agente:** Claude (Leader) + explorer + implementer-backend + implementer-frontend (secuencial: el frontend depende de los contratos del backend, más una ronda de corrección) + reviewer (2 rondas).
+* **Rama:** `fix/UX-99-100-huerfanos-turno-trabado` (apilada sobre UX-99/100 y UX-101).
+* **Decisiones del usuario:** fechas futuras → pedir confirmación (no bloqueo duro); teléfono → AR a `+549...`, extranjero E.164 aceptado, carga masiva crea la fila sin teléfono; retoque → hora = primer hueco libre (fallback 09:00).
+* **UX-102:** 409 `FUTURE_DATE_CONFIRMATION_REQUIRED` en `POST /turnos/:id/complete`, `POST /registros` (modo normal) y `PUT /registros/:id` (si la fecha pasa a futuro), antes de mutar; procede con `confirmFutureDate:true`; hoy con hora futura no pide confirmación (día calendario del tenant). Frontend: `FutureDateConfirmModal` sobre el `<Modal>` compartido y fecha por defecto local (antes UTC).
+* **UX-103:** `utils/phone.ts` (`normalizeArPhone`, espejo en el cliente), validators en POST/PUT/carga masiva (`invalidPhones`), error inline en `ClienteModal`, búsqueda por teléfono por dígitos, script `normalize-client-phones.ts` (dry-run por defecto, `--apply`).
+* **UX-104:** endpoint `GET /api/turnos/primer-hueco` (tenant-scoped, grilla de 30 min, excluye clientas de baja) y autocompletado del retoque en `RegistroModal` con marca de "tocado por el usuario", `AbortController` y `suggestNonce`.
+* **Hallazgos del reviewer (ronda 1, corregidos):** el modal de confirmación quedaba tapado por el principal (ambos `fixed z-50` sin portal) y el reset de apertura borraba el autocompletado del retoque.
+* **Verificación:** server build / client build / client lint Exit 0 (4 warnings preexistentes). Tests server: 206 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts` (también con `TZ=UTC`). Reviewer **VERDE** (ronda 2) → `progress/reviews/review_UX-102-104.md`. UX-102/103/104 → **done**.
+* **Pendiente humano:** smoke en navegador (el cliente no tiene runner): completar turno futuro (modal visible y clickeable), registrar visita con retoque autocompletado y reabrir, alta de clienta con teléfono inválido, carga masiva con teléfono inválido. Correr `normalize-client-phones.ts` en dry-run antes de `--apply`.
+* **Notas:** el orden de efectos de `RegistroModal` se validó solo por lectura. Deuda: el validator `*.phone isString` de la carga masiva rechaza el lote si Excel manda el teléfono como número. `0054 11 ...` se rechaza. Propuestas de patrón sin promover: 409 de confirmación, tolerancia por fila en carga masiva, `zonedTimeToUtc`.
+
+
+## 2026-12-02 — UX-105 / UX-106: avisar retoques por WhatsApp y retoques en Recordatorios
+
+* **Origen:** lista de arreglos del PM (2026-11-12), ítems #15 y #16.
+* **Agente:** Claude (Leader) + explorer + implementer-backend + implementer-frontend (backend primero, frontend con una ronda de corrección) + reviewer (2 rondas).
+* **Rama:** `feature/UX-105-106-whatsapp-retoques` (desde `development`). Sin commitear al cierre.
+* **Decisiones del usuario:** `{dias}` = días desde la visita (UTC, `serviceDate` es date-only); una sola plantilla con default; la clienta avisada queda con badge "Avisada el dd/mm" y reenviar pide confirmación; cambiar `nextTouchupDate` resetea el aviso; "Recordar turno" sin persistir; aviso y plantilla solo ADMIN.
+* **Backend:** `Tenant.whatsappTemplates.touchup` (GET/PUT `/api/negocio`, 1–500 caracteres); `ServiceRecord.touchupNotifiedAt` + `PATCH /api/registros/:id/aviso-whatsapp` (tenant-scoped, 404 cross-tenant, 400 si no está pending); `GET /api/registros/retoques/recordatorios` → `{ overdue, thisWeek }` (máx 50 por grupo, tz del tenant, excluye clientas de baja, P19); `PUT /:id` hace `$unset` del aviso al cambiar la fecha. 18 tests nuevos en `ux105ux106Touchups.test.ts`.
+* **Frontend:** `utils/whatsapp.ts`, `WhatsAppButton` (extraído del cumpleaños de UX-98), `TouchupWhatsAppAction` (flujo compartido con modal de reenvío en portal), card de plantilla en Mi Negocio, sección Retoques (Vencidos / Esta semana) en Recordatorios, botones en Inicio, ficha de la clienta y detalle del turno.
+* **Hallazgo del reviewer (ronda 1, corregido):** H1 — el frontend no hacía gating de rol y el backend es ADMIN-only, así que PROFESSIONAL/RECEPTIONIST veían un toast 403 en Recordatorios y botones que abrían WhatsApp sin registrar el aviso. Corregido con `utils/useIsAdmin.ts` (comparte la caché `['admin-me']`) y `enabled: isAdmin` en las queries. Ronda 2 VERDE.
+* **Verificación:** server build / client build / client lint Exit 0 (4 warnings preexistentes). Tests server: 223 pass, solo fallan los 4 preexistentes de `tenantIsolation.test.ts`. Reviewer **VERDE** → `progress/reviews/review_UX-105-106.md`. UX-105/106 → **done**.
+* **Pendiente humano:** smoke en navegador (el cliente no tiene runner): avisar un retoque desde Inicio, ficha y Recordatorios (badge y modal de reenvío, z-index), editar y restaurar la plantilla en Mi Negocio, y entrar con un rol no ADMIN (sin sección ni botones, sin toast).
+* **Notas:** `DEFAULT_TOUCHUP_TEMPLATE` está duplicado entre cliente y servidor (riesgo bajo: el servidor siempre devuelve la plantilla). `toWhatsAppPhone` prefija mal un E.164 extranjero. No hay botón en `ServiceRecordDetail`. Más de 50 vencidos muestra solo los 50 más antiguos, sin total. El "enviado" del cumpleaños sigue en `localStorage`. Diff del frontend ~400 líneas: conviene PR separado de backend y frontend. Patrones candidatos sin promover: aviso persistido con reset al reprogramar, gating de rol en cliente con `enabled: isAdmin`.

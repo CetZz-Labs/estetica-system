@@ -91,7 +91,7 @@ export interface BulkClientData {
 }
 
 /** POST /api/clientes/carga-masiva — Carga masiva de clientes */
-export const createBulkClients = async (data: BulkClientData[]): Promise<{ message: string }> => {
+export const createBulkClients = async (data: BulkClientData[]): Promise<{ message: string; invalidPhones?: number }> => {
     const response = await api.post('/clientes/carga-masiva', data);
     return response.data;
 };

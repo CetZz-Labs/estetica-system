@@ -12,6 +12,14 @@ import {
     createBulkClients
 } from '../controllers/clientController';
 import { validateRequest } from '../middlewares/validateRequest';
+import { isBlankPhone, normalizeArPhone, PHONE_ERROR_MESSAGE } from '../utils/phone';
+
+// UX-103: teléfono opcional; si viene con contenido debe normalizarse (AR o E.164 extranjero).
+const phoneValidator = (value: unknown) => {
+    if (isBlankPhone(value)) return true;
+    if (normalizeArPhone(value) === null) throw new Error(PHONE_ERROR_MESSAGE);
+    return true;
+};
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
@@ -27,7 +35,7 @@ router.post(
     [
         body('firstName').notEmpty().withMessage('El nombre (firstName) es obligatorio').trim(),
         body('lastName').notEmpty().withMessage('El apellido (lastName) es obligatorio').trim(),
-        body('phone').optional().isString().trim(),
+        body('phone').optional({ nullable: true }).isString().trim().custom(phoneValidator),
         body('email').optional({ checkFalsy: true }).isEmail().withMessage('Email inválido').normalizeEmail(),
         body('medicalNotes').optional().isString().trim(),
         body('birthDate').optional({ checkFalsy: true }).isISO8601().withMessage('Fecha de nacimiento inválida'),
@@ -100,7 +108,7 @@ router.put(
         param('id').isMongoId().withMessage('El ID proporcionado no es válido'),
         body('firstName').optional().notEmpty().withMessage('El nombre no puede estar vacío').trim(),
         body('lastName').optional().notEmpty().withMessage('El apellido no puede estar vacío').trim(),
-        body('phone').optional().isString().trim(),
+        body('phone').optional({ nullable: true }).isString().trim().custom(phoneValidator),
         body('email').optional({ checkFalsy: true }).isEmail().withMessage('Email inválido').normalizeEmail(),
         body('medicalNotes').optional().isString().trim(),
         body('birthDate').optional({ checkFalsy: true }).isISO8601().withMessage('Fecha de nacimiento inválida'),
